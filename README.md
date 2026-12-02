@@ -21,7 +21,7 @@ docker compose up -d --build
 bash menu-vps.sh       # Ubuntu VPS；OpenWrt 用 bash menu-openwrt.sh
 ```
 
-不想自己 build，也可以等 Actions 发布后直接拉镜像：`docker pull ghcr.io/jason-vr3/hls-relay:1.0`（见下面“已知问题”）。
+不想自己 build，也可以等 Actions 发布后直接拉镜像：`docker pull ghcr.io/jason-vr3/hls-relay:latest`（见下面“已知问题”）。
 
 ### 方式二：VPS 一键部署（裸机，不用 Docker）
 
