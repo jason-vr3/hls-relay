@@ -18,8 +18,7 @@ cd hls-relay/docker
 cp .env.example .env   # 改 RELAY_HOST（你的公网 IP 或域名）和 RELAY_PORT（默认 8080）
 # 先把 relay/streams.conf 里的示例地址换成你有权转发的源
 docker compose up -d
-# 新装还没有 token：先建 main 用户（菜单 3) 用户/Token管理 → 2) 新增用户，名字填 main），
-# 或直接跑：docker exec hls-relay /root/hls-relay/add-token.sh main
+# 装完 main token 已自动生成，链接在 docker logs hls-relay 里，菜单主界面也有
 cd ..
 bash menu.sh        # 统一菜单，三种部署都用它，后端自动检测
 ```
@@ -69,6 +68,7 @@ sudo bash bare-metal/install.sh
 
 ## 版本
 
+- v1.8：Docker 新装自动生成 main token：容器第一次启动时没有 main 就生成一个，重建 nginx 配置、把 6 条链接打到容器日志里，装完直接能看，不用自己建 token；想换再进菜单改。裸机 install.sh 本来就自动生成，不用改。
 - v1.7：菜单改端口支持 Docker 版：改 docker/.env、docker compose up -d 重建容器、等一轮再测链接；裸机分支不变；目标端口被占就拒绝。修 compose 端口不生效：菜单启动时已 export 旧 RELAY_PORT，compose 优先读环境变量会盖掉 .env 新值，须显式 RELAY_PORT=新口传给 compose 才重建。
 - v1.6：菜单服务管理加第 7 项「改端口（仅裸机，带占用检查）」：改 relay.env、重建 nginx 站点、重启 nginx、测一遍再打印新链接；目标端口被占就拒绝；Docker 版不在 menu 里改端口（改 docker/.env 再 up -d）。
 - v1.5：等待片改回深蓝底 + 频道名 + Loading...（有 DejaVu 字体时生成，没字体回落纯黑）；make-loading.sh 只在片不存在时生成，已预生成好的片重启/重装不再覆盖；修 loading_file 高清路匹配——先去 -fhd 再找片，不然 ch77-fhd/ch78-fhd 停台会播成 HOY 76 的片。
