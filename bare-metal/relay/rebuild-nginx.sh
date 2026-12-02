@@ -4,9 +4,13 @@
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 OUT=/etc/nginx/sites-available/relay
+# 端口读 relay.env（install.sh 第 4 步写它），默认 8080；改端口后重跑本脚本 + systemctl restart nginx 即生效。
+if [ -f "$DIR/relay.env" ]; then . "$DIR/relay.env"; fi
+PORT="${RELAY_PORT:-8080}"
+case "$PORT" in ''|*[!0-9]*) PORT=8080;; esac
 {
   echo "server {"
-  echo "    listen 8080;"
+  echo "    listen $PORT;"
   echo "    server_name _;"
   for f in "$DIR"/tokens/*.txt; do
     [ -e "$f" ] || continue
@@ -30,4 +34,4 @@ OUT=/etc/nginx/sites-available/relay
 } > "$OUT"
 nginx -t
 # 裸机上重启 nginx 由调用方做（add/remove/rotate 脚本里 systemctl restart nginx，
-# 安装时 install.sh 也会重启），这里只写配置、只校验。
+# 安装时 install.sh 写完站点后会 systemctl reload nginx），这里只写配置、只校验。
