@@ -69,6 +69,7 @@ sudo bash bare-metal/install.sh
 
 ## 版本
 
+- v1.7：菜单改端口支持 Docker 版：改 docker/.env、docker compose up -d 重建容器、等一轮再测链接；裸机分支不变；目标端口被占就拒绝。修 compose 端口不生效：菜单启动时已 export 旧 RELAY_PORT，compose 优先读环境变量会盖掉 .env 新值，须显式 RELAY_PORT=新口传给 compose 才重建。
 - v1.6：菜单服务管理加第 7 项「改端口（仅裸机，带占用检查）」：改 relay.env、重建 nginx 站点、重启 nginx、测一遍再打印新链接；目标端口被占就拒绝；Docker 版不在 menu 里改端口（改 docker/.env 再 up -d）。
 - v1.5：等待片改回深蓝底 + 频道名 + Loading...（有 DejaVu 字体时生成，没字体回落纯黑）；make-loading.sh 只在片不存在时生成，已预生成好的片重启/重装不再覆盖；修 loading_file 高清路匹配——先去 -fhd 再找片，不然 ch77-fhd/ch78-fhd 停台会播成 HOY 76 的片。
 - v1.4：修空白重装实测里裸机一次没通过的两个 bug——rebuild-nginx.sh 的 listen 不再写死 8080，改读 relay.env 的 RELAY_PORT；install.sh 写完站点后 systemctl reload nginx（之前只 enable --now，nginx 已在跑时是空操作，站点从没加载）；文档补上 Docker 新装要先建 main token 再测、裸机改端口要先重建配置。
