@@ -109,16 +109,21 @@ def loading_file(ch):
     # 停台时循环播的“正在加载”片：优先用本频道的；没有就用 loading_default.ts；
     # 再没有才用任意一个现成的；最后回本频道的名字（播放列表只写片名，播不了会 404，
     # ffmpeg 拉起后会覆盖成真列表）。
-    cand = os.path.join(WWW, "loading", f"loading_{ch}.ts")
+    # 高清路没有自己的片（只有 720p 的 loading_ch76.ts 这 3 个），先去掉 -fhd
+    # 再找，不然 ch77-fhd/ch78-fhd 会 fallback 到排序第一个 loading_ch76.ts，
+    # 停台时显示成 HOY 76（2026-12-03 实测：Docker 的 ch77-fhd 播放列表
+    # 里就是 loading_ch76.ts）。
+    base = ch[:-4] if ch.endswith("-fhd") else ch
+    cand = os.path.join(WWW, "loading", f"loading_{base}.ts")
     if os.path.exists(cand):
-        return f"loading_{ch}.ts"
+        return f"loading_{base}.ts"
     default = os.path.join(WWW, "loading", "loading_default.ts")
     if os.path.exists(default):
         return "loading_default.ts"
     found = sorted(glob.glob(os.path.join(WWW, "loading", "loading_*.ts")))
     if found:
         return os.path.basename(found[0])
-    return f"loading_{ch}.ts"
+    return f"loading_{base}.ts"
 
 def write_loading_playlist(ch):
     # 停台时把播放列表换成“正在加载”循环片，不留旧内容，避免跳 2 分钟前的画面。
