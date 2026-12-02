@@ -603,7 +603,7 @@ main_menu() {
     echo -e "${C_BOLD}  主用户 main · $RELAY_PORT (完整链接)${C_RESET}"
     T=$(main_token)
     for ch in $STREAMS; do
-      printf "  %s: http://%s:%s/%s/ch%s/index.m3u8\n" "$(stream_label "$ch")" "$ip_addr" "$RELAY_PORT" "$T" "$ch"
+      printf "  %s: http://%s:%s/%s/%s/index.m3u8\n" "$(stream_label "$ch")" "$ip_addr" "$RELAY_PORT" "$T" "$ch"
     done
     echo ""
     echo "  (2秒后自动刷新，按 1-4 选，0 退出)"

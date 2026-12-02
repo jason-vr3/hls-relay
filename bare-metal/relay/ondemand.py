@@ -48,6 +48,12 @@ def load_streams():
 STREAMS = [s[0] for s in load_streams()]
 NAMES = {s[0]: s[1] for s in load_streams()}
 last_seen = {c: 0 for c in STREAMS}
+# 正在拉起的频道：run-channel.sh 是 bash 套壳，ffmpeg 要 0.5-1 秒后才出现在
+# pgrep 里；这段时间内又来一条同频道的请求，is_running 还是 False，
+# 不记下来就会重复拉起（实测：6 路变 11 个 ffmpeg，两个进程写同一份分片）。
+# 记下每次拉起的时间，15 秒内同一频道不再重复拉起；拉起失败的话 15 秒后
+# 下一次请求会再试，不会一直卡住。
+starting = {}
 
 def is_running(ch):
     # 用输出播放列表路径做唯一标识：/<频道id>/index.m3u8。
@@ -83,8 +89,12 @@ def write_loading_playlist(ch):
         logmsg(f"write loading playlist {ch} failed: {e}")
 
 def start_ffmpeg(ch):
+    now = time.time()
+    if ch in starting and now - starting[ch] < 15:
+        return
     if is_running(ch):
         return
+    starting[ch] = now
     logmsg(f"start ffmpeg {ch} (on demand)")
     # 不删加载中播放列表：ffmpeg 就绪后会覆盖它，播放器下次轮询就切到直播
     logf = open(os.path.join(APP_DIR, f"{ch}.log"), "a")
@@ -94,6 +104,7 @@ def start_ffmpeg(ch):
 
 def stop_ffmpeg(ch):
     if not is_running(ch):
+        starting.pop(ch, None)
         return
     logmsg(f"stop ffmpeg {ch} (idle {IDLE_TIMEOUT}s, show loading slate)")
     subprocess.run(["pkill", "-f", f"/{ch}/index.m3u8"])
@@ -105,6 +116,7 @@ def stop_ffmpeg(ch):
     else:
         subprocess.run(["pkill", "-9", "-f", f"/{ch}/index.m3u8"])
         time.sleep(1)
+    starting.pop(ch, None)
     # 删旧分片，换成加载中循环片
     for f in glob.glob(os.path.join(WWW, ch, "seg_*.ts")):
         try:

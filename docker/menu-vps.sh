@@ -388,27 +388,25 @@ pause
 
 restart_all_ffmpeg() {
 clear; info "重启全部 ffmpeg..."
-for ch in $STREAMS; do pkill -f "/$ch/index.m3u8" 2>/dev/null; done
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  n=0; for ch in $STREAMS; do pgrep -f "/$ch/index.m3u8" >/dev/null && n=$((n+1)); done
-  [ "$n" -eq 0 ] && break; sleep 1
-done
+# 注意：这是 Docker 部署，ffmpeg 在容器里跑，宿主机上 pkill 会透过 /proc
+# 杀到容器进程、nohup 会在宿主机上另起一套写错地方的 ffmpeg，所以一律
+# 用 docker exec 在容器里操作（和上面单个频道重启的做法一样）。
+for ch in $STREAMS; do docker exec "$CONTAINER" pkill -f "/$ch/index.m3u8" 2>/dev/null; done
+for ch in $STREAMS; do wait_channel_stopped "$ch"; done
 for ch in $STREAMS; do
 rm -f "$WWW/$ch/index.m3u8" "$WWW/$ch"/seg_*.ts
-nohup "$RELAY_DIR/run-channel.sh" "$ch" >> "$RELAY_DIR/$ch.log" 2>&1 &
+docker exec -d "$CONTAINER" sh -c "/root/hls-relay/run-channel.sh $ch >> /root/hls-relay/$ch.log 2>&1"
 done
 sleep 5
-n=0; for ch in $STREAMS; do pgrep -f "/$ch/index.m3u8" >/dev/null && n=$((n+1)); done
+n=0; for ch in $STREAMS; do ffmpeg_running "$ch" && n=$((n+1)); done
 echo "运行中的 ffmpeg: $n (应为 $(echo $STREAMS | wc -w))"
 }
 
 stop_all_ffmpeg() {
 clear; info "停止全部 ffmpeg (按需守护会在有人点时再拉起)..."
-for ch in $STREAMS; do pkill -f "/$ch/index.m3u8" 2>/dev/null; done
-for _ in 1 2 3 4 5 6 7 8 9 10; do
-  n=0; for ch in $STREAMS; do pgrep -f "/$ch/index.m3u8" >/dev/null && n=$((n+1)); done
-  [ "$n" -eq 0 ] && break; sleep 1
-done
+# 同上：容器里的进程用 docker exec 杀，宿主机 pkill 会误伤宿主机上同名进程。
+for ch in $STREAMS; do docker exec "$CONTAINER" pkill -f "/$ch/index.m3u8" 2>/dev/null; done
+for ch in $STREAMS; do wait_channel_stopped "$ch"; done
 for ch in $STREAMS; do rm -f "$WWW/$ch/index.m3u8" "$WWW/$ch"/seg_*.ts; done
 ok "已全部停止"
 pause
@@ -604,7 +602,7 @@ main_menu() {
     echo -e "${C_BOLD}  主用户 main · $RELAY_PORT (完整链接)${C_RESET}"
     T=$(main_token)
     for ch in $STREAMS; do
-      printf "  %s: http://%s:%s/%s/ch%s/index.m3u8\n" "$(stream_label "$ch")" "$ip_addr" "$RELAY_PORT" "$T" "$ch"
+      printf "  %s: http://%s:%s/%s/%s/index.m3u8\n" "$(stream_label "$ch")" "$ip_addr" "$RELAY_PORT" "$T" "$ch"
     done
     echo ""
     echo "  (2秒后自动刷新，按 1-4 选，0 退出)"
