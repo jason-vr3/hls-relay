@@ -10,7 +10,7 @@ APP=/root/hls-relay
 # 用户跑，stat() 会报 13 Permission denied、全部 404。ffmpeg 以 root 跑，
 # 能写不能代 nginx 读，所以必须在启动时把目录改成 755。
 chmod 755 /var/www/html /var/www/html/loading 2>/dev/null || true
-for id in $(awk -F'|' '!/^#/ && NF>=4 && $1!="" {print $1}' "$APP/streams.conf" 2>/dev/null); do
+for id in $(awk -F'|' '!/^#/ && NF>=3 && $1!="" {print $1}' "$APP/streams.conf" 2>/dev/null); do
   mkdir -p "/var/www/html/$id"
   chmod 755 "/var/www/html/$id" 2>/dev/null || true
 done
@@ -22,7 +22,7 @@ if ls "$APP/tokens/"*.txt >/dev/null 2>&1; then
 else
   echo "no tokens in $APP/tokens yet: add a token after start (see README)"
 fi
-for id in $(awk -F'|' '!/^#/ && NF>=4 && $1!="" {print $1}' "$APP/streams.conf" 2>/dev/null); do
+for id in $(awk -F'|' '!/^#/ && NF>=3 && $1!="" {print $1}' "$APP/streams.conf" 2>/dev/null); do
   if [ ! -f "/var/www/html/$id/index.m3u8" ]; then
     { echo "#EXTM3U"; echo "#EXT-X-VERSION:3"; echo "#EXT-X-TARGETDURATION:4"; echo "#EXT-X-MEDIA-SEQUENCE:0"
       i=1; while [ $i -le 10 ]; do echo "#EXTINF:4.000000,"; echo "../loading/loading_${id}.ts"; i=$((i+1)); done; } > "/var/www/html/$id/index.m3u8"
