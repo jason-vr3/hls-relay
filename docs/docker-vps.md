@@ -7,8 +7,9 @@ sudo apt update && sudo apt install -y docker.io docker-compose-v2
 cp .env.example .env
 # 改 .env 里的 RELAY_HOST（你的公网 IP 或域名）和 RELAY_PORT（默认 8080）
 # 把 relay/streams.conf 里的示例地址换成你有权转发的源
-docker compose up -d --build
-bash menu-vps.sh
+docker compose up -d
+cd ..
+bash menu.sh
 ```
 
 - 防火墙：`ufw allow <端口>/tcp`，云厂商控制台也要放行这个端口。
