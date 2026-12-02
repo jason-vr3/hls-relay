@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+# 按需拉流守护：有人点开某个频道才启动它的 ffmpeg，没人看 120 秒就停台。
+# 频道不在代码里写死，从同目录的 streams.conf 读（一行一路）。
+# Docker 部署和裸机部署用的是同一份，路径都按脚本所在目录算。
+import os, re, subprocess, time, threading, glob
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+STREAMS_CONF = os.path.join(APP_DIR, "streams.conf")
+LOG = "/var/log/nginx/access.log"
+WWW = "/var/www/html"
+IDLE_TIMEOUT = 120  # 2 min no request -> stop ffmpeg
+CHECK_INTERVAL = 10
+
+def logmsg(msg):
+    ts = time.strftime("%Y-%m-%d %H:%M:%S")
+    line = f"[{ts}] {msg}\n"
+    print(line, end="", flush=True)
+    try:
+        with open(os.path.join(APP_DIR, "ondemand.log"), "a") as f:
+            f.write(line)
+    except Exception:
+        pass
+
+def load_streams():
+    # 返回 [(id, 名字, 清晰度, 视频源, 音频源)]，跳过注释和空行。
+    # 频道 id 只认小写字母、数字、短横线，其他的跳过并写日志。
+    out = []
+    try:
+        with open(STREAMS_CONF, "r", encoding="utf-8", errors="ignore") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split("|")
+                if len(parts) < 4:
+                    logmsg(f"streams.conf 跳过坏行: {line}")
+                    continue
+                cid = parts[0].strip()
+                if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", cid):
+                    logmsg(f"streams.conf 跳过坏频道 id: {cid}")
+                    continue
+                out.append((cid, parts[1].strip(), parts[2].strip(),
+                            parts[3].strip(), parts[4].strip() if len(parts) > 4 else ""))
+    except FileNotFoundError:
+        logmsg(f"找不到 {STREAMS_CONF}，先按 README 写好频道表再启动")
+    return out
+
+STREAMS = [s[0] for s in load_streams()]
+NAMES = {s[0]: s[1] for s in load_streams()}
+last_seen = {c: 0 for c in STREAMS}
+
+def is_running(ch):
+    # 用输出播放列表路径做唯一标识：/<频道id>/index.m3u8。
+    # 末尾的 / 保证 ch1 不会匹配到 ch10，短横线后的档位也不会串
+    # （/<id>/index.m3u8 匹配不到 /<id>-hd/index.m3u8）。
+    r = subprocess.run(["pgrep", "-f", f"/{ch}/index.m3u8"], capture_output=True, text=True)
+    return bool(r.stdout.strip())
+
+def loading_file(ch):
+    # 停台时循环播的“正在加载”片：优先用本频道的；没有就用任意一个现成的；
+    # 再没有就回本频道的名字（播放列表只写片名，播不了会 404，
+    # ffmpeg 拉起后会覆盖成真列表）。
+    cand = os.path.join(WWW, "loading", f"loading_{ch}.ts")
+    if os.path.exists(cand):
+        return f"loading_{ch}.ts"
+    found = sorted(glob.glob(os.path.join(WWW, "loading", "loading_*.ts")))
+    if found:
+        return os.path.basename(found[0])
+    return f"loading_{ch}.ts"
+
+def write_loading_playlist(ch):
+    # 停台时把播放列表换成“正在加载”循环片，不留旧内容，避免跳 2 分钟前的画面。
+    # 播放器会循环播加载片（4 秒），等 ffmpeg 拉起后它会覆盖成真列表，
+    # 播放器下次轮询就切到直播。
+    try:
+        lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:4", "#EXT-X-MEDIA-SEQUENCE:0"]
+        for _ in range(10):
+            lines.append("#EXTINF:4.000000,")
+            lines.append(f"../loading/{loading_file(ch)}")
+        with open(os.path.join(WWW, ch, "index.m3u8"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+    except Exception as e:
+        logmsg(f"write loading playlist {ch} failed: {e}")
+
+def start_ffmpeg(ch):
+    if is_running(ch):
+        return
+    logmsg(f"start ffmpeg {ch} (on demand)")
+    # 不删加载中播放列表：ffmpeg 就绪后会覆盖它，播放器下次轮询就切到直播
+    logf = open(os.path.join(APP_DIR, f"{ch}.log"), "a")
+    subprocess.Popen([os.path.join(APP_DIR, "run-channel.sh"), ch],
+                     stdout=logf, stderr=subprocess.STDOUT,
+                     start_new_session=True, close_fds=True)
+
+def stop_ffmpeg(ch):
+    if not is_running(ch):
+        return
+    logmsg(f"stop ffmpeg {ch} (idle {IDLE_TIMEOUT}s, show loading slate)")
+    subprocess.run(["pkill", "-f", f"/{ch}/index.m3u8"])
+    # 等 ffmpeg 彻底退出再换加载中播放列表
+    for _ in range(20):
+        if not is_running(ch):
+            break
+        time.sleep(0.5)
+    else:
+        subprocess.run(["pkill", "-9", "-f", f"/{ch}/index.m3u8"])
+        time.sleep(1)
+    # 删旧分片，换成加载中循环片
+    for f in glob.glob(os.path.join(WWW, ch, "seg_*.ts")):
+        try:
+            os.remove(f)
+        except Exception:
+            pass
+    write_loading_playlist(ch)
+
+def watcher():
+    while True:
+        try:
+            now = time.time()
+            for ch in STREAMS:
+                if is_running(ch) and last_seen[ch] == 0:
+                    last_seen[ch] = now
+            for ch in STREAMS:
+                if is_running(ch) and last_seen[ch] > 0 and now - last_seen[ch] > IDLE_TIMEOUT:
+                    stop_ffmpeg(ch)
+            time.sleep(CHECK_INTERVAL)
+        except Exception as e:
+            logmsg(f"watcher error: {e}")
+            time.sleep(CHECK_INTERVAL)
+
+def tail_log():
+    # Trigger on 200/206 (playing) OR 404 (playlist missing because ffmpeg stopped)
+    # but only for tokenized paths: /<24-hex-token>/<频道id>/...  - scanners hitting
+    # /<频道id>/ without token return 403 and do not match, so they never start ffmpeg.
+    # 注意：播放器会用 Range 请求拿播放列表，返回的是 206 不是 200，必须也算上，不然按需永远不拉起
+    pat = re.compile(r'"GET (/[a-f0-9]{24}/([A-Za-z0-9][A-Za-z0-9_-]*)/[^"]*?) HTTP[^"]*" (200|206|404)')
+    f = None
+    inode = None
+    while True:
+        try:
+            if f is None:
+                f = open(LOG, "r", errors="ignore")
+                f.seek(0, os.SEEK_END)
+                inode = os.fstat(f.fileno()).st_ino
+            line = f.readline()
+            if not line:
+                try:
+                    st = os.stat(LOG)
+                    if st.st_ino != inode:
+                        f.close(); f = None; continue
+                except Exception:
+                    pass
+                time.sleep(0.5)
+                continue
+            m = pat.search(line)
+            if not m:
+                continue
+            ch = m.group(2)
+            if ch not in last_seen:
+                continue
+            last_seen[ch] = time.time()
+            if not is_running(ch):
+                start_ffmpeg(ch)
+        except Exception as e:
+            logmsg(f"tail error: {e}")
+            time.sleep(1)
+            try:
+                if f: f.close()
+            except Exception: pass
+            f = None
+
+if __name__ == "__main__":
+    logmsg("hls-relay ondemand daemon started, idle_timeout=120s, streams=" + ",".join(STREAMS))
+    t1 = threading.Thread(target=watcher, daemon=True)
+    t1.start()
+    tail_log()
