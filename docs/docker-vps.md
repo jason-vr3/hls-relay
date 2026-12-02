@@ -8,6 +8,8 @@ cp .env.example .env
 # 改 .env 里的 RELAY_HOST（你的公网 IP 或域名）和 RELAY_PORT（默认 8080）
 # 把 relay/streams.conf 里的示例地址换成你有权转发的源
 docker compose up -d
+# 新装还没有 token：先建 main 用户（菜单 3) 用户/Token管理 → 2) 新增用户，名字填 main），
+# 或直接跑：docker exec hls-relay /root/hls-relay/add-token.sh main
 cd ..
 bash menu.sh
 ```
