@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # 按需拉流守护：有人点开某个频道才启动它的 ffmpeg，没人看 120 秒就停台。
-# 频道不在代码里写死，从同目录的 streams.conf 读（一行一路）。
+# 频道不在代码里写死，从同目录的 streams.conf 读（一行一个源，出两路：
+# <id> 是 720p，<id>-fhd 是 1080p）。
 # Docker 部署和裸机部署用的是同一份，路径都按脚本所在目录算。
 import os, re, subprocess, time, threading, glob
 
@@ -22,8 +23,9 @@ def logmsg(msg):
         pass
 
 def load_streams():
-    # 返回 [(id, 名字, 清晰度, 视频源, 音频源)]，跳过注释和空行。
+    # 返回 [(id, 名字, 主列表URL)]，跳过注释和空行。
     # 频道 id 只认小写字母、数字、短横线，其他的跳过并写日志。
+    # 一个源只填一条主列表，输出两路：<id> 是 720p，<id>-fhd 是 1080p。
     out = []
     try:
         with open(STREAMS_CONF, "r", encoding="utf-8", errors="ignore") as f:
@@ -32,21 +34,27 @@ def load_streams():
                 if not line or line.startswith("#"):
                     continue
                 parts = line.split("|")
-                if len(parts) < 4:
+                if len(parts) < 3:
                     logmsg(f"streams.conf 跳过坏行: {line}")
                     continue
                 cid = parts[0].strip()
                 if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", cid):
                     logmsg(f"streams.conf 跳过坏频道 id: {cid}")
                     continue
-                out.append((cid, parts[1].strip(), parts[2].strip(),
-                            parts[3].strip(), parts[4].strip() if len(parts) > 4 else ""))
+                out.append((cid, parts[1].strip(), parts[2].strip()))
     except FileNotFoundError:
         logmsg(f"找不到 {STREAMS_CONF}，先按 README 写好频道表再启动")
     return out
 
-STREAMS = [s[0] for s in load_streams()]
-NAMES = {s[0]: s[1] for s in load_streams()}
+SOURCES = load_streams()
+# 3 个源展开成 6 路输出：ch76 -> 720p，ch76-fhd -> 1080p。
+STREAMS = []
+NAMES = {}
+for _cid, _name, _master in SOURCES:
+    STREAMS.append(_cid)
+    NAMES[_cid] = f"{_name} (720p)"
+    STREAMS.append(f"{_cid}-fhd")
+    NAMES[f"{_cid}-fhd"] = f"{_name} (1080p)"
 last_seen = {c: 0 for c in STREAMS}
 # 正在拉起的频道：run-channel.sh 是 bash 套壳，ffmpeg 要 0.5-1 秒后才出现在
 # pgrep 里；这段时间内又来一条同频道的请求，is_running 还是 False，
