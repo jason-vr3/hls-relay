@@ -63,20 +63,48 @@ last_seen = {c: 0 for c in STREAMS}
 # 下一次请求会再试，不会一直卡住。
 starting = {}
 
+def _is_docker_pid(pid):
+    # 容器里的 ffmpeg 在宿主机 /proc 里也能看到（cgroup 带 docker），但它归
+    # 容器自己的守护管。裸机部署跑在宿主机上时，只能管宿主机自己的 ffmpeg，
+    # 不能把容器里的同名进程也杀掉（2026-12-03 实测：容器改用 ch76/77/78
+    # 做输出 id 后，宿主机守护按模式 pkill 会把容器的 ffmpeg 也杀掉）。
+    # 容器里跑时只能看到容器自己的进程，cgroup 里没有 docker 字样，不影响。
+    try:
+        with open(f"/proc/{pid}/cgroup", "r") as f:
+            return "docker" in f.read()
+    except Exception:
+        return False
+
+def matching_pids(ch):
+    # 返回本机自己的、输出路径匹配的 ffmpeg pid（去掉容器里的进程）。
+    r = subprocess.run(["pgrep", "-f", f"/{ch}/index.m3u8"], capture_output=True, text=True)
+    out = []
+    for line in r.stdout.split():
+        try:
+            pid = int(line)
+        except ValueError:
+            continue
+        if not _is_docker_pid(pid):
+            out.append(pid)
+    return out
+
 def is_running(ch):
     # 用输出播放列表路径做唯一标识：/<频道id>/index.m3u8。
     # 末尾的 / 保证 ch1 不会匹配到 ch10，短横线后的档位也不会串
     # （/<id>/index.m3u8 匹配不到 /<id>-hd/index.m3u8）。
-    r = subprocess.run(["pgrep", "-f", f"/{ch}/index.m3u8"], capture_output=True, text=True)
-    return bool(r.stdout.strip())
+    # 注意：只算本机自己的进程，容器里的同名进程不算（见 _is_docker_pid）。
+    return bool(matching_pids(ch))
 
 def loading_file(ch):
-    # 停台时循环播的“正在加载”片：优先用本频道的；没有就用任意一个现成的；
-    # 再没有就回本频道的名字（播放列表只写片名，播不了会 404，
+    # 停台时循环播的“正在加载”片：优先用本频道的；没有就用 loading_default.ts；
+    # 再没有才用任意一个现成的；最后回本频道的名字（播放列表只写片名，播不了会 404，
     # ffmpeg 拉起后会覆盖成真列表）。
     cand = os.path.join(WWW, "loading", f"loading_{ch}.ts")
     if os.path.exists(cand):
         return f"loading_{ch}.ts"
+    default = os.path.join(WWW, "loading", "loading_default.ts")
+    if os.path.exists(default):
+        return "loading_default.ts"
     found = sorted(glob.glob(os.path.join(WWW, "loading", "loading_*.ts")))
     if found:
         return os.path.basename(found[0])
@@ -106,23 +134,38 @@ def start_ffmpeg(ch):
     logmsg(f"start ffmpeg {ch} (on demand)")
     # 不删加载中播放列表：ffmpeg 就绪后会覆盖它，播放器下次轮询就切到直播
     logf = open(os.path.join(APP_DIR, f"{ch}.log"), "a")
-    subprocess.Popen([os.path.join(APP_DIR, "run-channel.sh"), ch],
-                     stdout=logf, stderr=subprocess.STDOUT,
-                     start_new_session=True, close_fds=True)
+    # 留住 Popen 对象：不留的话，ffmpeg 退出后会变成僵尸进程（父进程没人收），
+    # 僵尸的命令行是空的，pgrep 就认不出它还“在跑”，守护会重复拉起。
+    procs[ch] = subprocess.Popen([os.path.join(APP_DIR, "run-channel.sh"), ch],
+                                 stdout=logf, stderr=subprocess.STDOUT,
+                                 start_new_session=True, close_fds=True)
+
+# 各频道拉起的 ffmpeg 进程对象（用来收僵尸，见 start_ffmpeg）。
+procs = {}
 
 def stop_ffmpeg(ch):
-    if not is_running(ch):
+    pids = matching_pids(ch)
+    if not pids:
         starting.pop(ch, None)
         return
     logmsg(f"stop ffmpeg {ch} (idle {IDLE_TIMEOUT}s, show loading slate)")
-    subprocess.run(["pkill", "-f", f"/{ch}/index.m3u8"])
+    # 按 pid 杀，只杀本机自己的；pkill -f 会连容器里的同名进程一起杀掉。
+    for pid in pids:
+        try:
+            os.kill(pid, 15)
+        except Exception:
+            pass
     # 等 ffmpeg 彻底退出再换加载中播放列表
     for _ in range(20):
         if not is_running(ch):
             break
         time.sleep(0.5)
     else:
-        subprocess.run(["pkill", "-9", "-f", f"/{ch}/index.m3u8"])
+        for pid in matching_pids(ch):
+            try:
+                os.kill(pid, 9)
+            except Exception:
+                pass
         time.sleep(1)
     starting.pop(ch, None)
     # 删旧分片，换成加载中循环片
@@ -137,6 +180,11 @@ def watcher():
     while True:
         try:
             now = time.time()
+            # 收已退出的 ffmpeg（僵尸进程）：poll 一下就收掉了，不收的话
+            # pgrep 认不出僵尸，守护会以为频道没在跑而重复拉起。
+            for ch, p in list(procs.items()):
+                if p.poll() is not None:
+                    procs.pop(ch, None)
             for ch in STREAMS:
                 if is_running(ch) and last_seen[ch] == 0:
                     last_seen[ch] = now
