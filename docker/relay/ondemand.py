@@ -77,6 +77,9 @@ def _is_docker_pid(pid):
 
 def matching_pids(ch):
     # 返回本机自己的、输出路径匹配的 ffmpeg pid（去掉容器里的进程）。
+    # 还要认准 comm 是 ffmpeg：不然任何命令行里带 /<频道>/index.m3u8 的进程
+    #（比如正在跑这条测试命令的 ssh shell）都会被当成“频道在跑”，
+    # start_ffmpeg 就会直接返回，频道永远拉不起来（2026-12-03 实测）。
     r = subprocess.run(["pgrep", "-f", f"/{ch}/index.m3u8"], capture_output=True, text=True)
     out = []
     for line in r.stdout.split():
@@ -84,8 +87,15 @@ def matching_pids(ch):
             pid = int(line)
         except ValueError:
             continue
-        if not _is_docker_pid(pid):
-            out.append(pid)
+        if _is_docker_pid(pid):
+            continue
+        try:
+            with open(f"/proc/{pid}/comm", "r") as f:
+                if f.read().strip() != "ffmpeg":
+                    continue
+        except Exception:
+            continue
+        out.append(pid)
     return out
 
 def is_running(ch):
