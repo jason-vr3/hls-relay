@@ -20,10 +20,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p /root/hls-relay/tokens /var/www/html/loading
 cp "$SCRIPT_DIR/relay/"*.sh "$SCRIPT_DIR/relay/"*.py /root/hls-relay/
 cp "$SCRIPT_DIR/relay/streams.conf" /root/hls-relay/streams.conf
-cp "$SCRIPT_DIR/menu-vps.sh" /root/hls-relay/menu.sh  # 菜单源文件叫 menu-vps.sh，装好后就叫 menu.sh
+cp "$SCRIPT_DIR/../menu.sh" /root/hls-relay/menu.sh  # 统一菜单在仓库根目录，装好后就叫 menu.sh
 cp "$SCRIPT_DIR/hls-relay-ondemand.service" /etc/systemd/system/hls-relay-ondemand.service
 chmod +x /root/hls-relay/*.sh /root/hls-relay/menu.sh
-for id in $(awk -F'|' '!/^#/ && NF>=4 && $1!="" {print $1}' /root/hls-relay/streams.conf 2>/dev/null); do mkdir -p "/var/www/html/$id"; done
+for id in $(awk -F'|' '!/^#/ && NF>=3 && $1!="" {print $1}' /root/hls-relay/streams.conf 2>/dev/null); do mkdir -p "/var/www/html/$id"; done
 chmod 755 /var/www/html /var/www/html/*/ /var/www/html/loading 2>/dev/null || true
 echo "== 3/5 生成“正在加载”片 =="
 bash /root/hls-relay/make-loading.sh /var/www/html/loading
