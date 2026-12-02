@@ -60,7 +60,7 @@ sudo bash bare-metal/install.sh
 
 ## 已知问题
 
-- `.github/workflows/docker-publish.yml`（打 tag 自动发布镜像到 GHCR）传不上去：GitHub 要求 token 有 `workflow` 权限才能写 `.github/workflows/` 下的文件，当前存的 token 没有，API 直接回 404。文件在项目里有，在 GitHub 网页上 Add file → Upload files 传上去就行；传完打 `v1.1` 标签就会自动发布 `ghcr.io/jason-vr3/hls-relay:1.0`。
+- `.github/workflows/docker-publish.yml`（打 tag 自动发布镜像到 GHCR）：GitHub 要求 token 有 `workflow` 权限才能写 `.github/workflows/` 下的文件，当前存的 token 没有，API 回 404，所以这个文件要先在 GitHub 网页上传一次（Add file → Upload files，路径 `.github/workflows/docker-publish.yml`）；传完不用再打标签，在 Actions 页点 Run workflow 就能手动发布 `ghcr.io/jason-vr3/hls-relay:1.0`。
 
 ## 版本
 
