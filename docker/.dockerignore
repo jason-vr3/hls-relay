@@ -1,0 +1,9 @@
+# 打包镜像时不要带进敏感和运行期文件。
+# relay/tokens/ 里放的是真 token（部署时才填），一旦 COPY 进镜像就跟着镜像走；
+# relay/*.log 里有源站地址。本地 docker compose up -d --build 会按这里打包。
+# GHCR 那个是 Actions 从仓库拉的干净代码，不受影响。
+relay/tokens/
+relay/*.log
+html/
+logs/
+.env
