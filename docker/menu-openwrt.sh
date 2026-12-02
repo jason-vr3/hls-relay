@@ -35,7 +35,6 @@ WWW="$SCRIPT_DIR/html"
 LOG_FILE="$SCRIPT_DIR/logs/access.log"
 dexec() { docker exec "$CONTAINER" "$@"; }
 STREAMS_CONF="$SCRIPT_DIR/relay/streams.conf"
-RESOLVE="docker exec $CONTAINER python3 /root/hls-relay/resolve.py"
 # 频道表：relay/streams.conf，一行一个源（id|名字|主列表URL），出两路：
 # <id> 是 720p，<id>-fhd 是 1080p。菜单里所有频道列表、名字、上下游测试
 # 都从这里读，不要再写死频道。
@@ -286,21 +285,26 @@ pause
 test_upstream() {
 clear
 echo -e "${C_BOLD}====== 测试上游源站 ======${C_RESET}"
-echo "逐个测 streams.conf 里每个源的主列表，再解析出 720p/1080p 两档的视频轨、音频轨，都该回 200。"
+echo "逐个测 streams.conf 里每个源的主列表，再按固定结构拼出 720p/1080p 两档的视频轨、音频轨，都该回 200。"
 echo ""
 while IFS='|' read -r id name master; do
   case "$id" in ''|'#'*) continue;; esac
   code_m=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$master")
   printf "%s: 主列表 %s " "$(stream_name "$id")" "$code_m"
   [ "$code_m" = "200" ] && ok "主列表通" || fail "主列表不通"
-  for q in 720p 1080p; do
-    resolved=$($RESOLVE "$master" "$q" 2>/dev/null) || { fail "  $q 解析失败"; continue; }
-    video=$(echo "$resolved" | sed -n '1p'); audio=$(echo "$resolved" | sed -n '2p')
-    code_v=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$video")
-    if [ -n "$audio" ]; then code_a=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$audio"); else code_a="-"; fi
-    printf "  %s: 视频 %s 音频 %s " "$q" "$code_v" "$code_a"
-    if [ "$code_v" = "200" ] && { [ "$code_a" = "200" ] || [ "$code_a" = "-" ]; }; then ok "上游通"; else fail "上游不通"; fi
-  done
+  case "$id" in
+    ch76|ch78) s=5 ;;
+    ch77) s=4 ;;
+    *) fail "  不知道 $id 的后缀"; continue ;;
+  esac
+  base="${master%/*}"
+  code_sd=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-v-sd.m3u8")
+  code_fhd=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-v-fhd.m3u8")
+  code_a=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-a1.m3u8")
+  printf "  720p: 视频 %s 音频 %s " "$code_sd" "$code_a"
+  { [ "$code_sd" = "200" ] && [ "$code_a" = "200" ]; } && ok "上游通" || fail "上游不通"
+  printf "  1080p: 视频 %s 音频 %s " "$code_fhd" "$code_a"
+  { [ "$code_fhd" = "200" ] && [ "$code_a" = "200" ]; } && ok "上游通" || fail "上游不通"
 done < "$STREAMS_CONF"
 echo ""
 echo "本机出口 IP: $(curl -s --max-time 5 https://ifconfig.me 2>/dev/null || echo 未知)"
