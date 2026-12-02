@@ -1,12 +1,13 @@
 # HLS 中继 hls-relay
+# 镜像从 GHCR 拉（ghcr.io/jason-vr3/hls-relay:latest），不用本地 build；
+# 中继代码只有 ./relay 挂载这一份，改代码直接改 relay/ 下的文件，重启容器就行。
 # 端口只改这里：RELAY_PORT 是主机口，容器里永远是 8080。
-# 例：RELAY_PORT=18080 时，观众打开 http://<公网IP>:18080/<token>/ch1/index.m3u8
+# 例：RELAY_PORT=18080 时，观众打开 http://<公网IP>:18080/<token>/ch76/index.m3u8
 # .env 文件里改 RELAY_HOST（公网 IP 或域名）和 RELAY_PORT，改完 docker compose up -d 即可，不用重做镜像。
 # 频道在 relay/streams.conf 里定义，一行一个源，出两路（720p + 1080p）。
 services:
   hls-relay:
-    build: .
-    image: hls-relay:1.1
+    image: ghcr.io/jason-vr3/hls-relay:latest
     container_name: hls-relay
     restart: unless-stopped
     networks: [hls-net]
