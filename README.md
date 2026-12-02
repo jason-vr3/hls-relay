@@ -18,6 +18,8 @@ cd hls-relay/docker
 cp .env.example .env   # 改 RELAY_HOST（你的公网 IP 或域名）和 RELAY_PORT（默认 8080）
 # 先把 relay/streams.conf 里的示例地址换成你有权转发的源
 docker compose up -d
+# 新装还没有 token：先建 main 用户（菜单 3) 用户/Token管理 → 2) 新增用户，名字填 main），
+# 或直接跑：docker exec hls-relay /root/hls-relay/add-token.sh main
 cd ..
 bash menu.sh        # 统一菜单，三种部署都用它，后端自动检测
 ```
@@ -67,6 +69,7 @@ sudo bash bare-metal/install.sh
 
 ## 版本
 
+- v1.4：修空白重装实测里裸机一次没通过的两个 bug——rebuild-nginx.sh 的 listen 不再写死 8080，改读 relay.env 的 RELAY_PORT；install.sh 写完站点后 systemctl reload nginx（之前只 enable --now，nginx 已在跑时是空操作，站点从没加载）；文档补上 Docker 新装要先建 main token 再测、裸机改端口要先重建配置。
 - v1.3：大清理——三个菜单合成一个 `menu.sh`（后端自动检测，三种部署通用）；镜像不再 COPY 中继代码，代码只有 `./relay` 挂载这一份，compose 改拉 GHCR 镜像；修了 entrypoint / make-loading / install.sh 里 `NF>=4` 读不到 3 列频道表的毛病、菜单里 `show_user_links` 只列 3 路的毛病、两个死函数。
 - v1.2：删掉 resolve.py，变体地址直接按固定结构拼（ch76、ch78 后缀 5，ch77 后缀 4），不拉主列表、不解析。
 - v1.1：频道表改成一行一个源（`频道id|显示名|主列表URL`），一个源自动出 720p 和 1080p 两路；修了按需守护重复拉起、菜单链接多一个 ch、Docker 菜单重启用宿主机 pkill 的问题。
