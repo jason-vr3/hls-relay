@@ -21,11 +21,14 @@ WWW="$SCRIPT_DIR/html"
 LOG_FILE="$SCRIPT_DIR/logs/access.log"
 dexec() { docker exec "$CONTAINER" "$@"; }
 STREAMS_CONF="$SCRIPT_DIR/relay/streams.conf"
-# 频道表：relay/streams.conf，一行一路（id|名字|清晰度|视频源|音频源）。
-# 菜单里所有频道列表、名字、上下游测试都从这里读，不要再写死频道。
-stream_ids() { awk -F'|' '!/^#/ && NF>=4 && $1!="" {print $1}' "$STREAMS_CONF" 2>/dev/null; }
-stream_name() { awk -F'|' -v id="$1" '$1==id {print $2; exit}' "$STREAMS_CONF" 2>/dev/null; }
-stream_quality() { awk -F'|' -v id="$1" '$1==id {print $3; exit}' "$STREAMS_CONF" 2>/dev/null; }
+RESOLVE="docker exec $CONTAINER python3 /root/hls-relay/resolve.py"
+# 频道表：relay/streams.conf，一行一个源（id|名字|主列表URL），出两路：
+# <id> 是 720p，<id>-fhd 是 1080p。菜单里所有频道列表、名字、上下游测试
+# 都从这里读，不要再写死频道。
+base_id() { case "$1" in *-fhd) echo "${1%-fhd}";; *) echo "$1";; esac; }
+stream_ids() { awk -F'|' '!/^#/ && NF>=3 && $1!="" {print $1; print $1"-fhd"}' "$STREAMS_CONF" 2>/dev/null; }
+stream_name() { awk -F'|' -v id="$(base_id "$1")" '$1==id {print $2; exit}' "$STREAMS_CONF" 2>/dev/null; }
+stream_quality() { case "$1" in *-fhd) echo "1080p";; *) echo "720p";; esac; }
 stream_label() { local n q; n=$(stream_name "$1"); q=$(stream_quality "$1"); [ -n "$n" ] && echo "$n ($q)" || echo "$1"; }
 STREAMS="$(stream_ids | tr '\n' ' ')"
 
@@ -260,18 +263,21 @@ pause
 test_upstream() {
 clear
 echo -e "${C_BOLD}====== 测试上游源站 ======${C_RESET}"
-echo "逐个测 streams.conf 里每个频道的视频源、音频源，都该回 200。"
+echo "逐个测 streams.conf 里每个源的主列表，再解析出 720p/1080p 两档的视频轨、音频轨，都该回 200。"
 echo ""
-while IFS='|' read -r id name quality video audio; do
+while IFS='|' read -r id name master; do
   case "$id" in ''|'#'*) continue;; esac
-  code_v=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$video")
-  if [ -n "$audio" ]; then
-    code_a=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$audio")
-  else
-    code_a="-"
-  fi
-  printf "%s: 视频 %s 音频 %s " "$(stream_label "$id")" "$code_v" "$code_a"
-  if [ "$code_v" = "200" ] && { [ "$code_a" = "200" ] || [ "$code_a" = "-" ]; }; then ok "上游通"; else fail "上游不通"; fi
+  code_m=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$master")
+  printf "%s: 主列表 %s " "$(stream_name "$id")" "$code_m"
+  [ "$code_m" = "200" ] && ok "主列表通" || fail "主列表不通"
+  for q in 720p 1080p; do
+    resolved=$($RESOLVE "$master" "$q" 2>/dev/null) || { fail "  $q 解析失败"; continue; }
+    video=$(echo "$resolved" | sed -n '1p'); audio=$(echo "$resolved" | sed -n '2p')
+    code_v=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$video")
+    if [ -n "$audio" ]; then code_a=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$audio"); else code_a="-"; fi
+    printf "  %s: 视频 %s 音频 %s " "$q" "$code_v" "$code_a"
+    if [ "$code_v" = "200" ] && { [ "$code_a" = "200" ] || [ "$code_a" = "-" ]; }; then ok "上游通"; else fail "上游不通"; fi
+  done
 done < "$STREAMS_CONF"
 echo ""
 echo "本机出口 IP: $(curl -s --max-time 5 https://ifconfig.me 2>/dev/null || echo 未知)"
