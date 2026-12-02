@@ -46,6 +46,9 @@ ln -sf /etc/nginx/sites-available/relay /etc/nginx/sites-enabled/relay
 rm -f /etc/nginx/sites-enabled/default
 systemctl daemon-reload
 systemctl enable --now nginx hls-relay-ondemand.service
+# nginx 在第 1 步装包时就已启动，enable --now 对已运行的服务是空操作，
+# 不 reload 的话新站点永远不加载；reload 是优雅重载，不断现有连接。
+systemctl reload nginx
 sleep 3
 systemctl is-active nginx hls-relay-ondemand.service
 echo ""
@@ -54,4 +57,4 @@ echo "再 systemctl restart hls-relay-ondemand，然后看链接（main 用户�
 cat /root/hls-relay/tokens/main.txt >/dev/null && /root/hls-relay/list-tokens.sh | head -12
 echo ""
 echo "管理菜单：bash /root/hls-relay/menu.sh"
-echo "改端口：改 /root/hls-relay/relay.env 里的 RELAY_PORT，再 systemctl restart nginx"
+echo "改端口：改 /root/hls-relay/relay.env 里的 RELAY_PORT，再 bash /root/hls-relay/rebuild-nginx.sh && systemctl restart nginx"
