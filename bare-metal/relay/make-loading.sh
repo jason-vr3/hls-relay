@@ -10,7 +10,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 CONF="$DIR/streams.conf"
 IDS=""
 if [ -f "$CONF" ]; then
-  IDS=$(awk -F'|' '!/^#/ && NF>=4 && $1!="" {print $1}' "$CONF" 2>/dev/null)
+  IDS=$(awk -F'|' '!/^#/ && NF>=3 && $1!="" {print $1}' "$CONF" 2>/dev/null)
 fi
 [ -n "$IDS" ] || IDS="default"
 for id in $IDS; do
