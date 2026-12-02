@@ -1,0 +1,71 @@
+# hls-relay
+
+把你有权转发的 HLS 直播源接进来，用带 token 的链接再分发出去。每个频道一条 ffmpeg 进程，不转码（`-c copy`），没人看时自动停台，120 秒没人看就停，有人点开再拉起。
+
+## 能干什么
+
+- 频道在 `relay/streams.conf` 里自己定义，一行一路：`频道id|显示名|清晰度|视频源URL|音频源URL`（音频可空）。示例是 ch1/ch2/ch3，地址是占位用的 example.com，换成你自己的源。
+- 每个用户一个 token：`http://<你的IP>:<端口>/<token>/<频道id>/index.m3u8`，VLC、TiviMate、手机浏览器都能直接打开。谁的链接漏了就删谁的，不用换大家的。
+- 管理菜单：状态、带宽、码流、观众、频道启停、上下游测试、加人/删人/轮换 token、重启服务。
+
+## 部署：两种方式，选一种
+
+### 方式一：Docker（推荐，VPS 和 OpenWrt 都行）
+
+```bash
+git clone https://github.com/jason-vr3/hls-relay.git
+cd hls-relay/docker
+cp .env.example .env   # 改 RELAY_HOST（你的公网 IP 或域名）和 RELAY_PORT（默认 8080）
+# 先把 relay/streams.conf 里的示例地址换成你有权转发的源
+docker compose up -d --build
+bash menu-vps.sh       # Ubuntu VPS；OpenWrt 用 bash menu-openwrt.sh
+```
+
+不想自己 build，也可以等 Actions 发布后直接拉镜像：`docker pull ghcr.io/jason-vr3/hls-relay:1.0`（见下面“已知问题”）。
+
+### 方式二：VPS 一键部署（裸机，不用 Docker）
+
+只适合 Ubuntu 22.04/24.04 或 Debian 12 的 VPS，**不能用于 OpenWrt**。
+
+```bash
+git clone https://github.com/jason-vr3/hls-relay.git
+cd hls-relay
+sudo bash bare-metal/install.sh
+```
+
+它会装 nginx、ffmpeg、python3，拷脚本到 `/root/hls-relay`，生成第一个 main token，启动服务。装完先换 streams.conf 里的源地址，再 `systemctl restart hls-relay-ondemand`。
+
+## VPS 和 OpenWrt 的区别
+
+|  | Ubuntu VPS | OpenWrt 路由器 |
+| --- | --- | --- |
+| 装 Docker | `apt install docker.io docker-compose-v2` | LuCI 装 `luci-app-dockerman`，再 `opkg install bash coreutils grep gawk curl` |
+| 初始化系统 | systemd | procd，没有 systemd，服务用容器里的 supervisord 管 |
+| 防火墙 | `ufw allow <端口>/tcp`，或云厂商控制台放行 | LuCI 防火墙 docker 区域高级设置里勾 `hls-net` 的网桥，保留 `docker0`，不勾 `br-lan`，改前备份 `/etc/config/firewall` |
+| 菜单 | `menu-vps.sh`，全部功能可用 | `menu-openwrt.sh`，状态/频道/token/服务可用，CPU、内存、观众统计是 BusyBox 精简版 |
+
+## 三个菜单版本
+
+| 版本 | 放哪里 | 怎么跑 | 依赖 | 功能差异 |
+| --- | --- | --- | --- | --- |
+| VPS + Docker | `docker/menu-vps.sh` | `bash menu-vps.sh`（宿主机上） | docker、bash、free、top、ip、gawk、curl | 全部可用，管服务用 `docker exec hls-relay supervisorctl ...` |
+| VPS + 裸机 | 装好后 `/root/hls-relay/menu.sh` | `bash /root/hls-relay/menu.sh` | systemctl、bash、free、top、ip、gawk、curl | 全部可用，管服务用 `systemctl` |
+| OpenWrt + Docker | `docker/menu-openwrt.sh` | `bash menu-openwrt.sh`（路由器上） | docker、bash、coreutils、grep、gawk、curl（先 `opkg install`） | 状态/频道/token/服务可用；CPU、内存只看 loadavg 和 `/proc/meminfo`；没装 gawk 时观众统计只按最近 200 条请求算 |
+
+## 使用须知
+
+- 只能转发你有权转发的源，遵守当地版权法和源站的服务条款，不要用于转播他人版权内容。
+- 视频流量直连公网 IP:端口，不要走 Cloudflare Tunnel、代理或 CDN 传视频。
+- 端口在 `.env`（Docker）或 `/root/hls-relay/relay.env`（裸机）里改，容器里的端口永远是 8080。
+
+## 已知问题
+
+- `.github/workflows/docker-publish.yml`（打 tag 自动发布镜像到 GHCR）传不上去：GitHub 要求 token 有 `workflow` 权限才能写 `.github/workflows/` 下的文件，当前存的 token 没有，API 直接回 404。文件在项目里有，在 GitHub 网页上 Add file → Upload files 传上去就行；传完打 `v1.1` 标签就会自动发布 `ghcr.io/jason-vr3/hls-relay:1.0`。
+
+## 版本
+
+- v1.0：第一版。通用 HLS 中继：频道由用户在 streams.conf 里定义，带 token 鉴权、按需拉流，Docker 和裸机两种部署。
+
+## 许可证
+
+MIT。
