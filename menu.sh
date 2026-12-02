@@ -500,6 +500,57 @@ tail -3 "$RELAY_DIR/ondemand.log"
 pause
 }
 
+# v1.6：改端口（仅裸机）。Docker 版端口是宿主机映射（docker/.env + compose），
+# 容器里恒为 8080，不走这里改。裸机改端口 = 改 relay.env → 重建 nginx 站点 → 重启 nginx。
+# 带占用检查：目标端口已被别的服务在听就拒绝，免得把直播那套 8080 顶掉。
+change_port_menu() {
+clear
+echo -e "${C_BOLD}====== 改端口 (仅裸机) ======${C_RESET}"
+if [ "$BACKEND" != baremetal ]; then
+  warn "Docker 版不在这里改端口：改 docker/.env 里的 RELAY_PORT，再 docker compose up -d"
+  pause; return
+fi
+echo "当前端口: $RELAY_PORT"
+echo "注意：重启 nginx 会短暂影响同机其他站点（hk3 上直播 8080 也会断一下）。"
+echo ""
+read -rp "新端口 [回车取消]: " np
+[ -z "$np" ] && return
+case "$np" in ''|*[!0-9]*) fail "端口只能是数字"; pause; return;; esac
+if [ "$np" -lt 1 ] || [ "$np" -gt 65535 ]; then fail "端口范围 1-65535"; pause; return; fi
+if [ "$np" = "$RELAY_PORT" ]; then warn "已经是 $np，不用改"; pause; return; fi
+if command -v ss >/dev/null 2>&1 && ss -tln 2>/dev/null | grep -Eq ":${np}[[:space:]]"; then
+  fail "端口 $np 已被占用（可能有别的服务在听），先停掉那个服务再改"
+  pause; return
+fi
+cp "$RELAY_DIR/relay.env" "$RELAY_DIR/relay.env.bak" 2>/dev/null || true
+if [ -f "$RELAY_DIR/relay.env" ] && grep -q '^RELAY_PORT=' "$RELAY_DIR/relay.env"; then
+  sed -i "s/^RELAY_PORT=.*/RELAY_PORT=$np/" "$RELAY_DIR/relay.env"
+else
+  echo "RELAY_PORT=$np" >> "$RELAY_DIR/relay.env"
+fi
+info "已写 relay.env，正在重建 nginx 站点..."
+"$RELAY_DIR/rebuild-nginx.sh" || { fail "重建 nginx 配置失败，relay.env 已备份在 relay.env.bak"; pause; return; }
+svc_restart nginx; sleep 1
+svc_running nginx || { fail "nginx 没起来，看配置: nginx -t"; pause; return; }
+RELAY_PORT="$np"
+T=$(main_token)
+first=$(echo $STREAMS | awk '{print $1}')
+code=""
+[ -n "$T" ] && [ -n "$first" ] && code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://127.0.0.1:$np/$T/$first/index.m3u8")
+echo ""
+case "$code" in
+  200) ok "端口已改成 $np，$first 能播（200）";;
+  404) warn "端口已改成 $np，$first 未启动（404，按需守护会在有人点时拉起）";;
+  *) warn "端口已改成 $np，但 $first 测到 $code，手动测一下链接";;
+esac
+echo ""
+echo "新链接（main 用户）："
+for ch in $STREAMS; do
+  echo "$(stream_label "$ch"): http://$RELAY_HOST:$np/$T/$ch/index.m3u8"
+done
+pause
+}
+
 restart_all_ffmpeg() {
 clear; info "重启全部 ffmpeg..."
 # 一律走后端原语：docker 里用 docker exec，裸机上直接 pkill/nohup，
@@ -650,10 +701,11 @@ submenu_service() {
     echo "  4) 停止全部 ffmpeg"
     echo "  5) 检查 nginx 配置"
     echo "  6) 清理日志"
+    echo "  7) 改端口 (仅裸机，带占用检查)"
     echo ""
     echo "  0) 返回主菜单"
     echo ""
-    read -rp "请选择 [0-6]: " o || return
+    read -rp "请选择 [0-7]: " o || return
     case "$o" in
       1) restart_nginx_menu;;
       2) restart_ondemand_menu;;
@@ -661,6 +713,7 @@ submenu_service() {
       4) stop_all_ffmpeg;;
       5) check_nginx_config;;
       6) clean_logs;;
+      7) change_port_menu;;
       0) return;;
       *) warn "没有这个选项"; sleep 1;;
     esac
