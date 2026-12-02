@@ -17,11 +17,12 @@ git clone https://github.com/jason-vr3/hls-relay.git
 cd hls-relay/docker
 cp .env.example .env   # 改 RELAY_HOST（你的公网 IP 或域名）和 RELAY_PORT（默认 8080）
 # 先把 relay/streams.conf 里的示例地址换成你有权转发的源
-docker compose up -d --build
-bash menu-vps.sh       # Ubuntu VPS；OpenWrt 用 bash menu-openwrt.sh
+docker compose up -d
+cd ..
+bash menu.sh        # 统一菜单，三种部署都用它，后端自动检测
 ```
 
-不想自己 build，也可以等 Actions 发布后直接拉镜像：`docker pull ghcr.io/jason-vr3/hls-relay:latest`（见下面“已知问题”）。
+镜像从 GHCR 拉（`ghcr.io/jason-vr3/hls-relay:latest`），`docker compose up -d` 就行，不用本地 build。本地改代码也不用重建镜像：代码只有 `./relay` 挂载这一份，改完重启容器就行。
 
 ### 方式二：VPS 一键部署（裸机，不用 Docker）
 
@@ -42,15 +43,17 @@ sudo bash bare-metal/install.sh
 | 装 Docker | `apt install docker.io docker-compose-v2` | LuCI 装 `luci-app-dockerman`，再 `opkg install bash coreutils grep gawk curl` |
 | 初始化系统 | systemd | procd，没有 systemd，服务用容器里的 supervisord 管 |
 | 防火墙 | `ufw allow <端口>/tcp`，或云厂商控制台放行 | LuCI 防火墙 docker 区域高级设置里勾 `hls-net` 的网桥，保留 `docker0`，不勾 `br-lan`，改前备份 `/etc/config/firewall` |
-| 菜单 | `menu-vps.sh`，全部功能可用 | `menu-openwrt.sh`，状态/频道/token/服务可用，CPU、内存、观众统计是 BusyBox 精简版 |
+| 菜单 | `menu.sh`，全部功能可用 | `menu.sh`，和 VPS 同一个文件，CPU、内存、观众统计是 BusyBox 精简版（自动降级） |
 
-## 三个菜单版本
+## 管理菜单：就一个文件
 
-| 版本 | 放哪里 | 怎么跑 | 依赖 | 功能差异 |
+`menu.sh` 在仓库根目录，三种部署都用它，不用分版本。后端自动检测：脚本旁边有 `docker/relay/streams.conf` 或 `relay/streams.conf` 就走 Docker（`docker exec hls-relay supervisorctl ...`）；`/root/hls-relay/streams.conf` 存在就走裸机（`systemctl`）。`MENU_BACKEND=docker|baremetal` 可强制指定。
+
+| 部署 | 菜单放哪里 | 怎么跑 | 依赖 | 功能差异 |
 | --- | --- | --- | --- | --- |
-| VPS + Docker | `docker/menu-vps.sh` | `bash menu-vps.sh`（宿主机上） | docker、bash、free、top、ip、gawk、curl | 全部可用，管服务用 `docker exec hls-relay supervisorctl ...` |
-| VPS + 裸机 | 装好后 `/root/hls-relay/menu.sh` | `bash /root/hls-relay/menu.sh` | systemctl、bash、free、top、ip、gawk、curl | 全部可用，管服务用 `systemctl` |
-| OpenWrt + Docker | `docker/menu-openwrt.sh` | `bash menu-openwrt.sh`（路由器上） | docker、bash、coreutils、grep、gawk、curl（先 `opkg install`） | 状态/频道/token/服务可用；CPU、内存只看 loadavg 和 `/proc/meminfo`；没装 gawk 时观众统计只按最近 200 条请求算 |
+| VPS + Docker | 仓库根目录 `menu.sh` | `bash menu.sh` | docker、bash、free、top、ip、gawk、curl | 全部可用 |
+| VPS + 裸机 | 装好后 `/root/hls-relay/menu.sh` | `bash /root/hls-relay/menu.sh` | systemctl、bash、free、top、ip、gawk、curl | 全部可用 |
+| OpenWrt + Docker | 仓库根目录 `menu.sh` | `bash menu.sh`（路由器上） | docker、bash、coreutils、grep、gawk、curl（先 `opkg install`） | 状态/频道/token/服务可用；CPU、内存只看 loadavg 和 `/proc/meminfo`；没装 gawk 时观众统计只按最近 200 条请求算 |
 
 ## 使用须知
 
@@ -60,11 +63,13 @@ sudo bash bare-metal/install.sh
 
 ## 已知问题
 
-- `.github/workflows/docker-publish.yml`（打 tag 自动发布镜像到 GHCR）：GitHub 要求 token 有 `workflow` 权限才能写 `.github/workflows/` 下的文件，当前存的 token 没有，API 回 404，所以这个文件要先在 GitHub 网页上传一次（Add file → Upload files，路径 `.github/workflows/docker-publish.yml`）；传完不用再打标签，在 Actions 页点 Run workflow 就能手动发布 `ghcr.io/jason-vr3/hls-relay:1.0`。
+- `.github/workflows/docker-publish.yml`（打 tag 自动发布镜像到 GHCR）：GitHub 要求 token 有 `workflow` 权限才能写 `.github/workflows/` 下的文件，当前存的 token 没有，API 回 404，所以这个文件要先在 GitHub 网页上传一次（Add file → Upload files，路径 `.github/workflows/docker-publish.yml`）；传完不用再打标签，在 Actions 页点 Run workflow 就能手动发布 `ghcr.io/jason-vr3/hls-relay:latest`。
 
 ## 版本
 
-- v1.1：频道表改成一行一个源（`频道id|显示名|主列表URL`），一个源自动出 720p 和 1080p 两路；修了按需守护重复拉起、菜单链接多一个 ch、Docker 菜单重启用宿主机 pkill 的问题。v1.2：删掉 resolve.py，变体地址直接按固定结构拼（ch76、ch78 后缀 5，ch77 后缀 4），不拉主列表、不解析。
+- v1.3：大清理——三个菜单合成一个 `menu.sh`（后端自动检测，三种部署通用）；镜像不再 COPY 中继代码，代码只有 `./relay` 挂载这一份，compose 改拉 GHCR 镜像；修了 entrypoint / make-loading / install.sh 里 `NF>=4` 读不到 3 列频道表的毛病、菜单里 `show_user_links` 只列 3 路的毛病、两个死函数。
+- v1.2：删掉 resolve.py，变体地址直接按固定结构拼（ch76、ch78 后缀 5，ch77 后缀 4），不拉主列表、不解析。
+- v1.1：频道表改成一行一个源（`频道id|显示名|主列表URL`），一个源自动出 720p 和 1080p 两路；修了按需守护重复拉起、菜单链接多一个 ch、Docker 菜单重启用宿主机 pkill 的问题。
 - v1.0：第一版。通用 HLS 中继：频道由用户在 streams.conf 里定义，带 token 鉴权、按需拉流，Docker 和裸机两种部署。
 
 ## 许可证
