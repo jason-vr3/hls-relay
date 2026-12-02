@@ -11,11 +11,12 @@ cd hls-relay/docker
 cp .env.example .env
 # 改 .env 里的 RELAY_HOST 和 RELAY_PORT
 # 把 relay/streams.conf 里的示例地址换成你有权转发的源
-docker compose up -d --build
-bash menu-openwrt.sh
+docker compose up -d
+cd ..
+bash menu.sh
 ```
 
 - 防火墙最容易踩坑：建好 `hls-net` 后，去 LuCI 防火墙的 docker 区域高级设置里，只勾 `hls-net` 的网桥，保留 `docker0`，不要勾 `br-lan`。改前备份 `/etc/config/firewall`，改完立刻测播放。
 - OpenWrt 没有 systemd（它是 procd），服务由容器里的 supervisord 管，不用 `systemctl`。
-- 菜单是 `menu-openwrt.sh`，不是 VPS 那个：CPU、内存只看 loadavg 和 `/proc/meminfo`；没装 gawk 时观众统计只按最近 200 条请求算。
+- 菜单就是仓库根目录的 `menu.sh`，和 VPS 版同一个文件：CPU、内存只看 loadavg 和 `/proc/meminfo`；没装 gawk 时观众统计只按最近 200 条请求算。
 - 磁盘：镜像约 340MB，先 `df -h` 看一眼，闪存不够就别装。
