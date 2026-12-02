@@ -69,7 +69,7 @@ sudo bash bare-metal/install.sh
 
 ## 版本
 
-- v1.5：等待片改回深蓝底 + 频道名 + Loading...（有 DejaVu 字体时生成，没字体回落纯黑）；make-loading.sh 只在片不存在时生成，已预生成好的片重启/重装不再覆盖。
+- v1.5：等待片改回深蓝底 + 频道名 + Loading...（有 DejaVu 字体时生成，没字体回落纯黑）；make-loading.sh 只在片不存在时生成，已预生成好的片重启/重装不再覆盖；修 loading_file 高清路匹配——先去 -fhd 再找片，不然 ch77-fhd/ch78-fhd 停台会播成 HOY 76 的片。
 - v1.4：修空白重装实测里裸机一次没通过的两个 bug——rebuild-nginx.sh 的 listen 不再写死 8080，改读 relay.env 的 RELAY_PORT；install.sh 写完站点后 systemctl reload nginx（之前只 enable --now，nginx 已在跑时是空操作，站点从没加载）；文档补上 Docker 新装要先建 main token 再测、裸机改端口要先重建配置。
 - v1.3：大清理——三个菜单合成一个 `menu.sh`（后端自动检测，三种部署通用）；镜像不再 COPY 中继代码，代码只有 `./relay` 挂载这一份，compose 改拉 GHCR 镜像；修了 entrypoint / make-loading / install.sh 里 `NF>=4` 读不到 3 列频道表的毛病、菜单里 `show_user_links` 只列 3 路的毛病、两个死函数。
 - v1.2：删掉 resolve.py，变体地址直接按固定结构拼（ch76、ch78 后缀 5，ch77 后缀 4），不拉主列表、不解析。
