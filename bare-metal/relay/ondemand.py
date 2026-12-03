@@ -135,6 +135,7 @@ def write_loading_playlist(ch):
     # 播放器会循环播加载片（4 秒），等 ffmpeg 拉起后它会覆盖成真列表，
     # 播放器下次轮询就切到直播。
     try:
+        os.makedirs(os.path.join(WWW, ch), exist_ok=True)
         lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:4", "#EXT-X-MEDIA-SEQUENCE:0"]
         for _ in range(10):
             lines.append("#EXTINF:4.000000,")
@@ -211,6 +212,14 @@ def watcher():
             for ch in STREAMS:
                 if is_running(ch) and last_seen[ch] > 0 and now - last_seen[ch] > IDLE_TIMEOUT:
                     stop_ffmpeg(ch)
+            # 没在跑、又没有播放列表的频道（刚启动、或上游挂了 ffmpeg 没拉起来），
+            # 先写一张“正在加载”播放列表：点播直接回 200 播等待片，而不是 404；
+            # ffmpeg 就绪后会覆盖它（见 start_ffmpeg 注释），下次点播失败会再拉起。
+            for ch in STREAMS:
+                if not is_running(ch):
+                    pl = os.path.join(WWW, ch, "index.m3u8")
+                    if not os.path.exists(pl):
+                        write_loading_playlist(ch)
             time.sleep(CHECK_INTERVAL)
         except Exception as e:
             logmsg(f"watcher error: {e}")
