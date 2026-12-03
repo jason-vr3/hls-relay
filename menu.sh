@@ -55,11 +55,12 @@ fi
 HAS_GAWK=0; command -v gawk >/dev/null 2>&1 && HAS_GAWK=1
 HAS_TOP=0; top -bn1 </dev/null >/dev/null 2>&1 && HAS_TOP=1
 HAS_FREE=0; free -m 2>/dev/null | grep -q "^Mem:" && HAS_FREE=1
-# 频道表：relay/streams.conf，一行一个源（id|名字|主列表URL），出两路：
-# <id> 是 720p，<id>-fhd 是 1080p。菜单里所有频道列表、名字、上下游测试
+# 频道表：relay/streams.conf，一行一个源（id|名字|主列表URL），一般出两路：
+# <id> 是 720p，<id>-fhd 是 1080p；ViuTV 的主列表地址含 jdshipin，源站只有
+# 1080p，只出 <id>-fhd 这一路。菜单里所有频道列表、名字、上下游测试
 # 都从这里读，不要再写死频道。
 base_id() { case "$1" in *-fhd) echo "${1%-fhd}";; *) echo "$1";; esac; }
-stream_ids() { awk -F'|' '!/^#/ && NF>=3 && $1!="" {print $1; print $1"-fhd"}' "$STREAMS_CONF" 2>/dev/null; }
+stream_ids() { awk -F'|' '!/^#/ && NF>=3 && $1!="" {if ($3 !~ /jdshipin/) print $1; print $1"-fhd"}' "$STREAMS_CONF" 2>/dev/null; }
 stream_name() { awk -F'|' -v id="$(base_id "$1")" '$1==id {print $2; exit}' "$STREAMS_CONF" 2>/dev/null; }
 stream_quality() { case "$1" in *-fhd) echo "1080p";; *) echo "720p";; esac; }
 stream_label() { local n q; n=$(stream_name "$1"); q=$(stream_quality "$1"); [ -n "$n" ] && echo "$n ($q)" || echo "$1"; }
@@ -366,26 +367,51 @@ pause
 test_upstream() {
 clear
 echo -e "${C_BOLD}====== 测试上游源站 ======${C_RESET}"
-echo "逐个测 streams.conf 里每个源的主列表，再按固定结构拼出 720p/1080p 两档的视频轨、音频轨，都该回 200。"
+echo "逐个测 streams.conf 里每个源的主列表，再按主列表地址的模板拼出各档地址，都该回 200。"
 echo ""
 while IFS='|' read -r id name master; do
   case "$id" in ''|'#'*) continue;; esac
   code_m=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$master")
   printf "%s: 主列表 %s " "$(stream_name "$id")" "$code_m"
   [ "$code_m" = "200" ] && ok "主列表通" || fail "主列表不通"
-  case "$id" in
-    ch76|ch78) s=5 ;;
-    ch77) s=4 ;;
-    *) fail "  不知道 $id 的后缀"; continue ;;
-  esac
   base="${master%/*}"
-  code_sd=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-v-sd.m3u8")
-  code_fhd=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-v-fhd.m3u8")
-  code_a=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-a1.m3u8")
-  printf "  720p: 视频 %s 音频 %s " "$code_sd" "$code_a"
-  { [ "$code_sd" = "200" ] && [ "$code_a" = "200" ]; } && ok "上游通" || fail "上游不通"
-  printf "  1080p: 视频 %s 音频 %s " "$code_fhd" "$code_a"
-  { [ "$code_fhd" = "200" ] && [ "$code_a" = "200" ]; } && ok "上游通" || fail "上游不通"
+  # 和 run-channel.sh 同一套模板，只认主列表地址的文本，不解析内容。
+  case "$master" in
+    *jdshipin.com*)
+      echo "  只有 1080p 一档（不转码），主列表即输入，不另测分流"
+      ;;
+    *akamaized.net*master.m3u8)
+      code_720=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/stream04/streamPlaylist.m3u8")
+      code_1080=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/stream05/streamPlaylist.m3u8")
+      printf "  720p: %s " "$code_720"
+      [ "$code_720" = "200" ] && ok "上游通" || fail "上游不通"
+      printf "  1080p: %s " "$code_1080"
+      [ "$code_1080" = "200" ] && ok "上游通" || fail "上游不通"
+      ;;
+    *amagi.tv*playlist.m3u8)
+      code_720=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/playlist720p.m3u8")
+      code_1080=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/playlist1080p.m3u8")
+      printf "  720p: %s " "$code_720"
+      [ "$code_720" = "200" ] && ok "上游通" || fail "上游不通"
+      printf "  1080p: %s " "$code_1080"
+      [ "$code_1080" = "200" ] && ok "上游通" || fail "上游不通"
+      ;;
+    *index-fhd.m3u8)
+      case "$id" in
+        ch76|ch78) s=5 ;;
+        ch77) s=4 ;;
+        *) fail "  不知道 $id 的后缀"; continue ;;
+      esac
+      code_sd=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-v-sd.m3u8")
+      code_fhd=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-v-fhd.m3u8")
+      code_a=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$base/index-fhd-$s-a1.m3u8")
+      printf "  720p: 视频 %s 音频 %s " "$code_sd" "$code_a"
+      { [ "$code_sd" = "200" ] && [ "$code_a" = "200" ]; } && ok "上游通" || fail "上游不通"
+      printf "  1080p: 视频 %s 音频 %s " "$code_fhd" "$code_a"
+      { [ "$code_fhd" = "200" ] && [ "$code_a" = "200" ]; } && ok "上游通" || fail "上游不通"
+      ;;
+    *) fail "  不支持的主列表地址" ;;
+  esac
 done < "$STREAMS_CONF"
 echo ""
 echo "本机出口 IP: $(curl -s --max-time 5 https://ifconfig.me 2>/dev/null || echo 未知)"
@@ -482,6 +508,31 @@ echo "=== $name ==="
 for ch in $STREAMS; do
   echo "$(stream_label "$ch"): http://$RELAY_HOST:$RELAY_PORT/$T/$ch/index.m3u8"
 done
+pause
+}
+
+gen_m3u_menu() {
+clear
+echo -e "${C_BOLD}====== 生成 m3u 频道清单 ======${C_RESET}"
+echo "生成某用户的 .m3u 频道清单：屏幕上直接打印出来（鼠标复制到本地），"
+echo "同时存一份到 $RELAY_DIR/channels-<用户名>.m3u，拷到手机/电脑导入 TiviMate 就能看。"
+echo ""
+ls "$TOKEN_DIR" 2>/dev/null | sed 's/.txt//'
+echo ""
+read -rp "请输入用户名 [回车默认 main]: " name
+[ -z "$name" ] && name="main"
+[ -f "$TOKEN_DIR/$name.txt" ] || { fail "没有这个用户"; pause; return; }
+echo ""
+# 菜单启动时已定好 RELAY_HOST / RELAY_PORT，显式传给 gen-m3u.sh，
+# 生成的链接和菜单里印的链接是同一套（Docker 版容器里没有这两个变量，
+# 不传就回落成 127.0.0.1:8080）。
+if [ "$BACKEND" = docker ]; then
+  docker exec -e RELAY_HOST="$RELAY_HOST" -e RELAY_PORT="$RELAY_PORT" "$CONTAINER" /root/hls-relay/gen-m3u.sh "$name" | tee "$RELAY_DIR/channels-$name.m3u"
+else
+  RELAY_HOST="$RELAY_HOST" RELAY_PORT="$RELAY_PORT" "$RELAY_DIR/gen-m3u.sh" "$name" | tee "$RELAY_DIR/channels-$name.m3u"
+fi
+echo ""
+ok "已保存到 $RELAY_DIR/channels-$name.m3u（导入播放器用这份文件）"
 pause
 }
 
@@ -770,16 +821,18 @@ submenu_token() {
     echo "  3) 删除用户"
     echo "  4) 轮换主 token"
     echo "  5) 查看某用户链接"
+    echo "  6) 生成 m3u 频道清单"
     echo ""
     echo "  0) 返回主菜单"
     echo ""
-    read -rp "请选择 [0-5]: " o || return
+    read -rp "请选择 [0-6]: " o || return
     case "$o" in
       1) list_tokens_menu;;
       2) add_token_menu;;
       3) remove_token_menu;;
       4) rotate_main_menu;;
       5) show_user_links;;
+      6) gen_m3u_menu;;
       0) return;;
       *) warn "没有这个选项"; sleep 1;;
     esac
