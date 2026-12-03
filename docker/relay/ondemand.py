@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-# 按需拉流守护：有人点开某个频道才启动它的 ffmpeg，没人看 120 秒就停台。
+# 按需拉流守护：有人点开某个频道才启动它的 ffmpeg，没人看 IDLE_TIMEOUT 秒就停台。
+# IDLE_TIMEOUT 从环境变量读（默认 120 秒），Docker 在 compose 的 environment 里传，
+# 裸机在 /root/hls-relay/relay.env 里写，改完重启守护生效（菜单 4→8）。
 # 频道不在代码里写死，从同目录的 streams.conf 读（一行一个源，出两路：
 # <id> 是 720p，<id>-fhd 是 1080p）。
 # Docker 部署和裸机部署用的是同一份，路径都按脚本所在目录算。
@@ -9,7 +11,7 @@ APP_DIR = os.path.dirname(os.path.abspath(__file__))
 STREAMS_CONF = os.path.join(APP_DIR, "streams.conf")
 LOG = "/var/log/nginx/access.log"
 WWW = "/var/www/html"
-IDLE_TIMEOUT = 120  # 2 min no request -> stop ffmpeg
+IDLE_TIMEOUT = int(os.environ.get("IDLE_TIMEOUT", "120"))  # 没人看这么多秒就停台，默认 120 秒
 CHECK_INTERVAL = 10
 
 def logmsg(msg):
@@ -253,7 +255,7 @@ def tail_log():
             f = None
 
 if __name__ == "__main__":
-    logmsg("hls-relay ondemand daemon started, idle_timeout=120s, streams=" + ",".join(STREAMS))
+    logmsg("hls-relay ondemand daemon started, idle_timeout=" + str(IDLE_TIMEOUT) + "s, streams=" + ",".join(STREAMS))
     t1 = threading.Thread(target=watcher, daemon=True)
     t1.start()
     tail_log()
