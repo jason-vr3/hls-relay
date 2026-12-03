@@ -9,7 +9,11 @@ print_links() {
   local T="$1" HOST="${RELAY_HOST:-127.0.0.1}" PORT="${RELAY_PORT:-8080}"
   while IFS='|' read -r id name _url; do
     case "$id" in ''|'#'*) continue;; esac
-    echo "$name (720p): http://$HOST:$PORT/$T/$id/index.m3u8"
+    # ViuTV 只有 1080p，没有 720p（不转码），720p 那一行不印。
+    case "$_url" in *jdshipin*) ;; *)
+      echo "$name (720p): http://$HOST:$PORT/$T/$id/index.m3u8"
+      ;;
+    esac
     echo "$name (1080p): http://$HOST:$PORT/$T/$id-fhd/index.m3u8"
   done < "$CONF"
 }
