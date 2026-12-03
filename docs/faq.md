@@ -9,6 +9,8 @@
 - **TiviMate / Tiviate 里怎么加**：不要直接加单条 `index.m3u8` 当播放列表，它认不出来。写一个 `.m3u` 频道清单再导入：首行 `#EXTM3U` 只写一次，每个频道两行（`#EXTINF:-1,名字` + 链接），中间不要有空行。菜单里能直接生成：用户 / Token 管理 → 6) 生成 m3u 频道清单，屏幕上打印出来（鼠标复制），同时存一份 `channels-<用户名>.m3u`，拷到手机/电脑导入就行。
 - **怎么加港台 / ViuTV / PetClub**：`streams.conf` 里已经有这 7 行真实地址，直接能用，不用改。想加别的源也是一行一个，主列表地址按上面四种样子分模板拼（hoy 的 index-fhd.m3u8、港台的 master.m3u8、PetClub 的 playlist.m3u8、ViuTV 的 jdshipin 入口），别的样子会报「不支持的主列表地址」。改完重启按需守护（Docker：`docker compose restart`；裸机：`systemctl restart hls-relay-ondemand`）。
 - **为什么 ViuTV 没有 720p**：源站主列表里只有一档 1080p，没有 720p。转码能造出来，但在 hk3 单核机上 1080p→720p 只有 0.6 倍，跟不上实时、会越落越远，所以不转码，只出 1080p 这一路。
+- **ViuTV 在容器里拉不起来、日志报 `not in allowed_segment_extensions`**：它的分片文件名是 `.jpg`（内藏 fMP4），容器里的 ffmpeg 8.1 会拒收；run-channel.sh 的 ViuTV 分支已加 `-extension_picky 0 -allowed_extensions ALL -allowed_segment_extensions ALL`（三个缺一不可），主机 ffmpeg 6.1 不用加。
+- **某个频道上游挂了，1080p 路报 404**：v1.13.1 起，没在跑、又没有播放列表的频道会自动补一张「正在加载」播放列表，点播回 200 播等待片，上游恢复后下次点播自动拉起。先确认是不是上游本身挂了（例如港台 33/34/35 曾全分流 404，31/32 正常）。
 - **上游测试全 FAIL，但容器里 curl 是通的**：本机 curl 坏了。OpenWrt 上 `opkg install curl` 后新版 curl 可能和旧版 libcurl 对不上，报错 `Error relocating ... symbol not found`。跑 `opkg install libcurl4` 升到配套版本，`curl --version` 不报错再测。菜单的上游测试和下游测试用的都是本机 curl，本机 curl 坏了全是误报。
 - **容器出不去（`docker exec` 里 curl 回 000）**：容器到外网的路没通，DNS 能解析也不代表通。先看网桥进没进 docker 区域：`grep -c <网桥名> /etc/config/firewall` 是 0 就是没进去；再看文件时间 `ls -l /etc/config/firewall` 是不是今天——LuCI 只点保存不点「保存并应用」等于没改，改完必须点保存并应用，等它跑完再验。通了的标志：`docker exec hls-relay curl -s -o /dev/null -w "%{http_code}\n" https://example.com` 回 200。
 - **开端口放 TCP 还是 UDP**：只放 TCP。HLS 的播放列表和视频分片全走 HTTP，没有 UDP 流量。
