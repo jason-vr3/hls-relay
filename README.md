@@ -68,6 +68,7 @@ sudo bash bare-metal/install.sh
 
 ## 版本
 
+- v1.10：修新装等待片是黑屏：镜像里一直没装字体，make-loading.sh 找不到 DejaVu 就回落成纯黑片，hk3 那套深蓝片是当初手工生成的。Dockerfile 加 `ttf-dejavu`、裸机 install.sh 加 `fonts-dejavu-core`，新装直接生成深蓝带字片。已装好的要删掉旧黑片再重启容器才会重新生成（`rm html/loading/loading_*.ts && docker compose up -d`）。
 - v1.9：只改文档，把 OpenWrtPro 实机部署踩的坑写进去了（`docs/docker-openwrt.md` 和 `docs/faq.md`）：opkg 有源失败时 update 和 install 分开写、curl 和 libcurl 版本对不上要升 libcurl4、防火墙改完必须点「保存并应用」并验文件和容器出网、hls-net 网桥用 `docker network inspect` 认、放行端口只放 TCP、`docker ps` 里 80/tcp 不用管。代码没动，不用重建镜像。
 - v1.8：Docker 新装自动生成 main token：容器第一次启动时没有 main 就生成一个，重建 nginx 配置、把 6 条链接打到容器日志里，装完直接能看，不用自己建 token；想换再进菜单改。裸机 install.sh 本来就自动生成，不用改。
 - v1.7：菜单改端口支持 Docker 版：改 docker/.env、docker compose up -d 重建容器、等一轮再测链接；裸机分支不变；目标端口被占就拒绝。修 compose 端口不生效：菜单启动时已 export 旧 RELAY_PORT，compose 优先读环境变量会盖掉 .env 新值，须显式 RELAY_PORT=新口传给 compose 才重建。
