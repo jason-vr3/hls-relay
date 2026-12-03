@@ -68,6 +68,7 @@ sudo bash bare-metal/install.sh
 
 ## 版本
 
+- v1.13.3：菜单生成 m3u 改走 `sh gen-m3u.sh` 调用，不依赖文件权限位。根因：v1.13 新增的 gen-m3u.sh 是经 GitHub Contents API 推上去的，入库就是 644，全新 clone 后 `docker exec` 直接跑它会 permission denied（hk3 没事是因为那份是 scp 传过去的、带 +x；教训：新功能必须按全新 clone 的路径验一遍，不能只验 scp 那套）。同时把仓库里两份 gen-m3u.sh 的模式改回 755。
 - v1.13.2：菜单「测试上游源站」测主列表时跟跳转（`curl -L`）：ViuTV 的 jdshipin 入口回 301 跳到真主列表，之前不加 `-L` 会误报主列表不通；播本身一直是通的（ffmpeg 自己会跟跳转）。
 - v1.13.1：两处修补，都是 hk3 Docker 实机验出来的。① ViuTV 在容器里拉不起来：它的分片文件名是 `.jpg`（内藏 fMP4），容器里的 ffmpeg 8.1 会拒收，run-channel.sh 的 ViuTV 分支加了 `-extension_picky 0 -allowed_extensions ALL -allowed_segment_extensions ALL`（三个缺一不可，容器里实测通过；主机 ffmpeg 6.1 不用加）。② 上游挂了的频道（例如港台 33/34/35 分流全 404）1080p 路会直接报 404：ondemand 的 watcher 现在会给没在跑、又没有播放列表的频道补一张「正在加载」播放列表，点播回 200 播等待片，上游恢复后下次点播自动拉起。
 - v1.13：加港台 31–35、ViuTV 99、PetClub TV 三类新源模板（全是 `-c copy`，不转码）：港台 `master.m3u8` 走 stream04（720p）/ stream05（1080p）、PetClub `playlist.m3u8` 走 playlist720p / playlist1080p、ViuTV 主列表直接拉。ViuTV 只有 1080p，没有 720p——hk3 单核机上 1080p→720p 转码只有 0.6 倍，跟不上实时，所以不转码，只出 `-fhd` 这一路。菜单 Token 管理加第 6 项「生成 m3u 频道清单」：打印到屏幕（鼠标复制）同时存一份 `channels-<用户名>.m3u`，导入 TiviMate 就能看。

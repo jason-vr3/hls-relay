@@ -527,10 +527,12 @@ echo ""
 # 菜单启动时已定好 RELAY_HOST / RELAY_PORT，显式传给 gen-m3u.sh，
 # 生成的链接和菜单里印的链接是同一套（Docker 版容器里没有这两个变量，
 # 不传就回落成 127.0.0.1:8080）。
+# gen-m3u.sh 直接 exec 要 +x；经 Contents API 推上 GitHub 的新文件是 644，
+# 全新 clone 会 permission denied，改走 sh 调用，不依赖文件权限位。
 if [ "$BACKEND" = docker ]; then
-  docker exec -e RELAY_HOST="$RELAY_HOST" -e RELAY_PORT="$RELAY_PORT" "$CONTAINER" /root/hls-relay/gen-m3u.sh "$name" | tee "$RELAY_DIR/channels-$name.m3u"
+  docker exec -e RELAY_HOST="$RELAY_HOST" -e RELAY_PORT="$RELAY_PORT" "$CONTAINER" sh /root/hls-relay/gen-m3u.sh "$name" | tee "$RELAY_DIR/channels-$name.m3u"
 else
-  RELAY_HOST="$RELAY_HOST" RELAY_PORT="$RELAY_PORT" "$RELAY_DIR/gen-m3u.sh" "$name" | tee "$RELAY_DIR/channels-$name.m3u"
+  RELAY_HOST="$RELAY_HOST" RELAY_PORT="$RELAY_PORT" sh "$RELAY_DIR/gen-m3u.sh" "$name" | tee "$RELAY_DIR/channels-$name.m3u"
 fi
 echo ""
 ok "已保存到 $RELAY_DIR/channels-$name.m3u（导入播放器用这份文件）"
