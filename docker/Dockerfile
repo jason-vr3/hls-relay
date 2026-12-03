@@ -4,7 +4,7 @@
 # 代码只有挂载这一份，改代码直接改 relay/ 下的文件，重启容器就行，不用重建镜像。
 # 基础镜像要拉一次 nginx:alpine，再在上面装 ffmpeg / python3 / supervisor。
 FROM nginx:alpine
-RUN apk add --no-cache ffmpeg python3 supervisor iproute2 procps curl bash openssl \
+RUN apk add --no-cache ffmpeg python3 supervisor iproute2 procps curl bash openssl ttf-dejavu \
  && rm -f /etc/nginx/conf.d/default.conf
 COPY supervisord.conf /etc/supervisord.conf
 COPY entrypoint.sh /entrypoint.sh
