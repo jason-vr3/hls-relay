@@ -68,6 +68,7 @@ sudo bash bare-metal/install.sh
 
 ## 版本
 
+- v1.11：补 v1.10 的漏：字体是装了，但 Alpine 的 ttf-dejavu 实际在 `/usr/share/fonts/dejavu/`，脚本只认 truetype/TTF 两个路径还是找不到。两份 make-loading.sh 都加了这个路径，找不到时再 `find /usr/share/fonts` 兜底找一遍。hk3 沙盒实测：新镜像第一次启动生成的片角落像素是 6,18,38（0x061226 深蓝），不是黑。
 - v1.10：修新装等待片是黑屏：镜像里一直没装字体，make-loading.sh 找不到 DejaVu 就回落成纯黑片，hk3 那套深蓝片是当初手工生成的。Dockerfile 加 `ttf-dejavu`、裸机 install.sh 加 `fonts-dejavu-core`，新装直接生成深蓝带字片。已装好的要删掉旧黑片再重启容器才会重新生成（`rm html/loading/loading_*.ts && docker compose up -d`）。
 - v1.9：只改文档，把 OpenWrtPro 实机部署踩的坑写进去了（`docs/docker-openwrt.md` 和 `docs/faq.md`）：opkg 有源失败时 update 和 install 分开写、curl 和 libcurl 版本对不上要升 libcurl4、防火墙改完必须点「保存并应用」并验文件和容器出网、hls-net 网桥用 `docker network inspect` 认、放行端口只放 TCP、`docker ps` 里 80/tcp 不用管。代码没动，不用重建镜像。
 - v1.8：Docker 新装自动生成 main token：容器第一次启动时没有 main 就生成一个，重建 nginx 配置、把 6 条链接打到容器日志里，装完直接能看，不用自己建 token；想换再进菜单改。裸机 install.sh 本来就自动生成，不用改。
