@@ -5,3 +5,7 @@
 - **端口怎么改**：用菜单 4) 服务管理 → 7) 改端口（带占用检查，会自动重建、测链接）。裸机是改 relay.env、重建 nginx 站点、重启 nginx；Docker 是改 docker/.env、docker compose up -d 重建容器。手动改也行：裸机改 `/root/hls-relay/relay.env` 里的 `RELAY_PORT`，再 `bash /root/hls-relay/rebuild-nginx.sh && systemctl restart nginx`（只改 relay.env 不重建配置，端口不会变）；Docker 改 `docker/.env` 里的 `RELAY_PORT`，再 `docker compose up -d`。容器里的端口永远是 8080，不用动。
 - **视频不要走 Cloudflare**：Tunnel、代理、CDN 都不行，视频直连公网 IP:端口，域名只做 DNS 解析、不开代理。
 - **TiviMate / Tiviate 里怎么加**：不要直接加单条 `index.m3u8` 当播放列表，它认不出来。写一个 `.m3u` 频道清单再导入：首行 `#EXTM3U` 只写一次，每个频道两行（`#EXTINF:-1,名字` + 链接），中间不要有空行。
+- **上游测试全 FAIL，但容器里 curl 是通的**：本机 curl 坏了。OpenWrt 上 `opkg install curl` 后新版 curl 可能和旧版 libcurl 对不上，报错 `Error relocating ... symbol not found`。跑 `opkg install libcurl4` 升到配套版本，`curl --version` 不报错再测。菜单的上游测试和下游测试用的都是本机 curl，本机 curl 坏了全是误报。
+- **容器出不去（`docker exec` 里 curl 回 000）**：容器到外网的路没通，DNS 能解析也不代表通。先看网桥进没进 docker 区域：`grep -c <网桥名> /etc/config/firewall` 是 0 就是没进去；再看文件时间 `ls -l /etc/config/firewall` 是不是今天——LuCI 只点保存不点「保存并应用」等于没改，改完必须点保存并应用，等它跑完再验。通了的标志：`docker exec hls-relay curl -s -o /dev/null -w "%{http_code}\n" https://example.com` 回 200。
+- **开端口放 TCP 还是 UDP**：只放 TCP。HLS 的播放列表和视频分片全走 HTTP，没有 UDP 流量。
+- **`docker ps` 里多一个 `80/tcp`**：那是底子镜像 nginx:alpine 自带的 EXPOSE 声明，只声明、没映射，外面连不上，不用管；真正通的是带箭头的那一项（`<主机端口>->8080/tcp`）。
