@@ -578,6 +578,73 @@ done
 pause
 }
 
+# v1.12：改停台等待时间（裸机 + Docker）。
+# 裸机：改 relay.env → systemctl restart ondemand（EnvironmentFile 在启动时读）。
+# Docker：改 docker/.env → docker compose up -d 重建容器（容器环境变量只在创建时定，
+# supervisorctl restart 拿不到新值；且菜单进程已 export 旧 IDLE_TIMEOUT，会盖掉 .env，
+# 所以像改端口一样显式传新值）。
+change_idle_timeout_menu() {
+clear
+echo -e "${C_BOLD}====== 改停台等待时间 ======${C_RESET}"
+cur=""
+if [ "$BACKEND" = baremetal ]; then
+  [ -f "$RELAY_DIR/relay.env" ] && cur=$(grep '^IDLE_TIMEOUT=' "$RELAY_DIR/relay.env" 2>/dev/null | cut -d= -f2)
+else
+  [ -f "$DOCKER_DIR/.env" ] && cur=$(grep '^IDLE_TIMEOUT=' "$DOCKER_DIR/.env" 2>/dev/null | cut -d= -f2)
+fi
+[ -z "$cur" ] && cur=120
+echo "当前：没人看 $cur 秒就停台（切到等待片）"
+echo "太短会频繁停台、反复拉起；太长会多耗流量。建议 60-600 秒。"
+echo ""
+read -rp "新等待时间（秒）[回车取消]: " nt
+[ -z "$nt" ] && return
+case "$nt" in ''|*[!0-9]*) fail "只能是数字"; pause; return;; esac
+if [ "$nt" -lt 30 ] || [ "$nt" -gt 3600 ]; then fail "范围 30-3600 秒"; pause; return; fi
+if [ "$nt" = "$cur" ]; then warn "已经是 $nt 秒，不用改"; pause; return; fi
+if [ "$BACKEND" = baremetal ]; then
+  cp "$RELAY_DIR/relay.env" "$RELAY_DIR/relay.env.bak" 2>/dev/null || true
+  if [ -f "$RELAY_DIR/relay.env" ] && grep -q '^IDLE_TIMEOUT=' "$RELAY_DIR/relay.env"; then
+    sed -i "s/^IDLE_TIMEOUT=.*/IDLE_TIMEOUT=$nt/" "$RELAY_DIR/relay.env"
+  else
+    echo "IDLE_TIMEOUT=$nt" >> "$RELAY_DIR/relay.env"
+  fi
+  info "已写 relay.env，正在重启按需守护..."
+  svc_restart ondemand; sleep 2
+  svc_running ondemand || { fail "按需守护没起来，看日志: tail /root/hls-relay/ondemand.log"; pause; return; }
+  if grep -q "idle_timeout=${nt}s" "$RELAY_DIR/ondemand.log" 2>/dev/null; then
+    ok "停台等待时间已改成 $nt 秒（日志已确认），下次没人看满 $nt 秒就停台"
+  else
+    warn "已改成 $nt 秒，但日志里还没看到新值，手动看一下: tail /root/hls-relay/ondemand.log"
+  fi
+  echo "注意：只重启了按需守护，正在播的频道不受影响；已经停了的频道下次有人点照常拉起。"
+else
+  cp "$DOCKER_DIR/.env" "$DOCKER_DIR/.env.bak" 2>/dev/null || true
+  if [ -f "$DOCKER_DIR/.env" ] && grep -q '^IDLE_TIMEOUT=' "$DOCKER_DIR/.env"; then
+    sed -i "s/^IDLE_TIMEOUT=.*/IDLE_TIMEOUT=$nt/" "$DOCKER_DIR/.env"
+  else
+    echo "IDLE_TIMEOUT=$nt" >> "$DOCKER_DIR/.env"
+  fi
+  info "已写 .env，正在重建容器（正在看的频道会断几秒，刷新即可）..."
+  if docker compose version >/dev/null 2>&1; then
+    (cd "$DOCKER_DIR" && IDLE_TIMEOUT="$nt" docker compose up -d) || { fail "compose 重建失败，.env 已备份在 .env.bak"; pause; return; }
+  elif command -v docker-compose >/dev/null 2>&1; then
+    (cd "$DOCKER_DIR" && IDLE_TIMEOUT="$nt" docker-compose up -d) || { fail "compose 重建失败，.env 已备份在 .env.bak"; pause; return; }
+  else
+    fail "找不到 docker compose（也没 docker-compose），手动跑 docker compose up -d"; pause; return
+  fi
+  sleep 3
+  [ -n "$(docker ps -q -f "name=^/${CONTAINER}$" 2>/dev/null)" ] || { fail "容器没起来，手动看 docker ps"; pause; return; }
+  sleep 2
+  if docker logs "$CONTAINER" 2>&1 | grep -q "idle_timeout=${nt}s"; then
+    ok "停台等待时间已改成 $nt 秒（日志已确认），下次没人看满 $nt 秒就停台"
+  else
+    warn "已改成 $nt 秒，但日志里还没看到新值，手动看一下: docker logs $CONTAINER | grep idle_timeout"
+  fi
+  echo "注意：重建容器会断开正在看的频道几秒，刷新即可；已经停了的频道下次有人点照常拉起。"
+fi
+pause
+}
+
 restart_all_ffmpeg() {
 clear; info "重启全部 ffmpeg..."
 # 一律走后端原语：docker 里用 docker exec，裸机上直接 pkill/nohup，
@@ -729,10 +796,11 @@ submenu_service() {
     echo "  5) 检查 nginx 配置"
     echo "  6) 清理日志"
     echo "  7) 改端口 (带占用检查)"
+    echo "  8) 改停台等待时间"
     echo ""
     echo "  0) 返回主菜单"
     echo ""
-    read -rp "请选择 [0-7]: " o || return
+    read -rp "请选择 [0-8]: " o || return
     case "$o" in
       1) restart_nginx_menu;;
       2) restart_ondemand_menu;;
@@ -741,6 +809,7 @@ submenu_service() {
       5) check_nginx_config;;
       6) clean_logs;;
       7) change_port_menu;;
+      8) change_idle_timeout_menu;;
       0) return;;
       *) warn "没有这个选项"; sleep 1;;
     esac
