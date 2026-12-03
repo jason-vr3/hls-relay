@@ -69,6 +69,7 @@ if [ "$TEMPLATE" = hoy ]; then
     -hls_segment_filename "$WWW/$OUT_ID/seg_%03d.ts" "$WWW/$OUT_ID/index.m3u8"
 fi
 # rthk / petclub / viutv：一个输入，音视频都在里面。
+INPUT_OPTS=""
 case "$TEMPLATE" in
   rthk)
     if [ "$QUALITY" = "1080p" ]; then INPUT="$BASE/stream05/streamPlaylist.m3u8";
@@ -77,13 +78,17 @@ case "$TEMPLATE" in
     if [ "$QUALITY" = "1080p" ]; then INPUT="$BASE/playlist1080p.m3u8";
     else INPUT="$BASE/playlist720p.m3u8"; fi ;;
   viutv)
-    INPUT="$MASTER" ;;  # 主列表直接拉，ffmpeg 自己跟 302、自己挑默认音频
+    INPUT="$MASTER"  # 主列表直接拉，ffmpeg 自己跟 302、自己挑默认音频
+    # ViuTV 的分片文件名是 .jpg（内藏 fMP4），容器里的 ffmpeg 8.1 会拒收：
+    # 三个参数缺一不可（2026-12-03 hk3 容器里实测通过，主机 ffmpeg 6.1 不用加）。
+    INPUT_OPTS="-extension_picky 0 -allowed_extensions ALL -allowed_segment_extensions ALL" ;;
 esac
 echo "拉流 $OUT_ID ($QUALITY)：$INPUT"
 WWW="${HLS_WWW:-/var/www/html}"
 mkdir -p "$WWW/$OUT_ID"
+# shellcheck disable=SC2086  # INPUT_OPTS 是有意按空格拆成多个参数
 exec ffmpeg -hide_banner -loglevel info \
-  -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -i "$INPUT" \
+  -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 $INPUT_OPTS -i "$INPUT" \
   -map 0:v:0 -map 0:a:0 -c copy -f hls -hls_time 4 -hls_list_size 6 \
   -hls_flags delete_segments+append_list \
   -hls_segment_filename "$WWW/$OUT_ID/seg_%03d.ts" "$WWW/$OUT_ID/index.m3u8"
