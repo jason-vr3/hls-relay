@@ -16,9 +16,11 @@ if [ -f "$CONF" ]; then
 fi
 [ -n "$IDS" ] || IDS="default"
 FONT=""
-for f in /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf /usr/share/fonts/TTF/DejaVuSans-Bold.ttf; do
+for f in /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf /usr/share/fonts/TTF/DejaVuSans-Bold.ttf /usr/share/fonts/dejavu/DejaVuSans-Bold.ttf; do
   [ -f "$f" ] && FONT="$f" && break
 done
+# 上面三个路径都没命中时再全盘找一遍（Alpine 的 ttf-dejavu 实际装在 /usr/share/fonts/dejavu/）。
+[ -z "$FONT" ] && FONT=$(find /usr/share/fonts -name 'DejaVuSans-Bold.ttf' 2>/dev/null | head -1)
 for id in $IDS; do
   # 已预生成好的片直接用，不每次都重新生成（省 CPU/时间；重启容器也不会覆盖）。
   [ -s "$OUT/loading_$id.ts" ] && continue
