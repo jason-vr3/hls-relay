@@ -371,7 +371,8 @@ echo "逐个测 streams.conf 里每个源的主列表，再按主列表地址的
 echo ""
 while IFS='|' read -r id name master; do
   case "$id" in ''|'#'*) continue;; esac
-  code_m=$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "$master")
+  # 主列表要跟跳转（ViuTV 的 jdshipin 入口回 301 跳到真主列表，不加 -L 会误报不通）。
+  code_m=$(curl -sL -o /dev/null -w "%{http_code}" --max-time 8 "$master")
   printf "%s: 主列表 %s " "$(stream_name "$id")" "$code_m"
   [ "$code_m" = "200" ] && ok "主列表通" || fail "主列表不通"
   base="${master%/*}"
