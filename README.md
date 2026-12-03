@@ -4,9 +4,9 @@
 
 ## 能干什么
 
-- 频道在 `relay/streams.conf` 里自己定义，一行一个源：`频道id|显示名|主列表URL`。一个源出两路：`<id>` 是 720p，`<id>-fhd` 是 1080p，变体地址直接按固定结构拼（主列表目录 + `index-fhd-<后缀>-v-sd/-v-fhd/-a1.m3u8`，ch76、ch78 后缀 5，ch77 后缀 4）。示例是 ch76/ch77/ch78，地址是占位用的 example.com，换成你自己的源。
+- 频道在 `relay/streams.conf` 里自己定义，一行一个源：`频道id|显示名|主列表URL`。一个源一般出两路：`<id>` 是 720p，`<id>-fhd` 是 1080p。变体地址按主列表地址的样子分模板拼，不拉主列表、不解析：hoy.tv 的 `index-fhd.m3u8`（视频轨 + 音频轨分开拉，后缀 ch76、ch78 用 5，ch77 用 4）、港台的 `master.m3u8`（stream04 是 720p、stream05 是 1080p）、PetClub 的 `playlist.m3u8`（playlist720p / playlist1080p）、ViuTV（jdshipin 入口，主列表直接拉）。示例里 HOY 三行地址是占位用的 example.com，换成你自己的源；港台 31–35、ViuTV 99、PetClub TV 七行是真实公开源，2026-12-03 已验证能播。ViuTV 只有 1080p，没有 720p（不转码）。
 - 每个用户一个 token：`http://<你的IP>:<端口>/<token>/<频道id>/index.m3u8`，VLC、TiviMate、手机浏览器都能直接打开。谁的链接漏了就删谁的，不用换大家的。
-- 管理菜单：状态、带宽、码流、观众、频道启停、上下游测试、加人/删人/轮换 token、重启服务。
+- 管理菜单：状态、带宽、码流、观众、频道启停、上下游测试、加人/删人/轮换 token、生成 m3u 频道清单（用户 / Token 管理 → 6，屏幕打印 + 存一份 `channels-<用户名>.m3u`，导入播放器）、重启服务。
 
 ## 部署：两种方式，选一种
 
@@ -68,6 +68,7 @@ sudo bash bare-metal/install.sh
 
 ## 版本
 
+- v1.13：加港台 31–35、ViuTV 99、PetClub TV 三类新源模板（全是 `-c copy`，不转码）：港台 `master.m3u8` 走 stream04（720p）/ stream05（1080p）、PetClub `playlist.m3u8` 走 playlist720p / playlist1080p、ViuTV 主列表直接拉。ViuTV 只有 1080p，没有 720p——hk3 单核机上 1080p→720p 转码只有 0.6 倍，跟不上实时，所以不转码，只出 `-fhd` 这一路。菜单 Token 管理加第 6 项「生成 m3u 频道清单」：打印到屏幕（鼠标复制）同时存一份 `channels-<用户名>.m3u`，导入 TiviMate 就能看。
 - v1.12：两件事。① 停台等待时间可以在菜单里改了：服务管理 → 8) 改停台等待时间，30–3600 秒，改完重启守护（Docker 会重建容器，正在看的断几秒）。`IDLE_TIMEOUT` 从环境变量读，默认 120 秒；裸机 install.sh 写进 relay.env，systemd 单元加了 `EnvironmentFile`。② 修列链接只给一路：`list-tokens.sh` 以前每频道只印一条链接（720p），还把上游 URL 当成括号里的画质印出来；现在每频道印两条，标清 720p / 1080p。
 - v1.11：补 v1.10 的漏：字体是装了，但 Alpine 的 ttf-dejavu 实际在 `/usr/share/fonts/dejavu/`，脚本只认 truetype/TTF 两个路径还是找不到。两份 make-loading.sh 都加了这个路径，找不到时再 `find /usr/share/fonts` 兜底找一遍。hk3 沙盒实测：新镜像第一次启动生成的片角落像素是 6,18,38（0x061226 深蓝），不是黑。
 - v1.10：修新装等待片是黑屏：镜像里一直没装字体，make-loading.sh 找不到 DejaVu 就回落成纯黑片，hk3 那套深蓝片是当初手工生成的。Dockerfile 加 `ttf-dejavu`、裸机 install.sh 加 `fonts-dejavu-core`，新装直接生成深蓝带字片。已装好的要删掉旧黑片再重启容器才会重新生成（`rm html/loading/loading_*.ts && docker compose up -d`）。
