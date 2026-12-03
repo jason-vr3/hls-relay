@@ -33,7 +33,7 @@ RELAY_PORT="${RELAY_PORT:-8080}"
 IP_AUTO="$(hostname -I 2>/dev/null | awk '{print $1}')"
 read -rp "公网 IP 或域名 [默认 $IP_AUTO]: " RELAY_HOST
 RELAY_HOST="${RELAY_HOST:-$IP_AUTO}"
-{ echo "RELAY_HOST=$RELAY_HOST"; echo "RELAY_PORT=$RELAY_PORT"; } > /root/hls-relay/relay.env
+{ echo "RELAY_HOST=$RELAY_HOST"; echo "RELAY_PORT=$RELAY_PORT"; echo "IDLE_TIMEOUT=120"; } > /root/hls-relay/relay.env
 echo "== 5/5 生成 main token，启动服务 =="
 if [ ! -f /root/hls-relay/tokens/main.txt ]; then
   openssl rand -hex 12 > /root/hls-relay/tokens/main.txt
