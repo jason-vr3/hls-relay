@@ -2,8 +2,8 @@
 # 按需拉流守护：有人点开某个频道才启动它的 ffmpeg，没人看 IDLE_TIMEOUT 秒就停台。
 # IDLE_TIMEOUT 从环境变量读（默认 120 秒），Docker 在 compose 的 environment 里传，
 # 裸机在 /root/hls-relay/relay.env 里写，改完重启守护生效（菜单 4→8）。
-# 频道不在代码里写死，从同目录的 streams.conf 读（一行一个源，出两路：
-# <id> 是 720p，<id>-fhd 是 1080p）。
+# 频道不在代码里写死，从同目录的 streams.conf 读（一行一个源，一般出两路：
+# <id> 是 720p，<id>-fhd 是 1080p；ViuTV 只有 1080p 那一路，没有 720p）。
 # Docker 部署和裸机部署用的是同一份，路径都按脚本所在目录算。
 import os, re, subprocess, time, threading, glob
 
@@ -27,7 +27,8 @@ def logmsg(msg):
 def load_streams():
     # 返回 [(id, 名字, 主列表URL)]，跳过注释和空行。
     # 频道 id 只认小写字母、数字、短横线，其他的跳过并写日志。
-    # 一个源只填一条主列表，输出两路：<id> 是 720p，<id>-fhd 是 1080p。
+    # 一个源只填一条主列表，一般输出两路：<id> 是 720p，<id>-fhd 是 1080p。
+    # 例外：ViuTV 的源站只有 1080p（不转码），只出 <id>-fhd 这一路。
     out = []
     try:
         with open(STREAMS_CONF, "r", encoding="utf-8", errors="ignore") as f:
@@ -49,12 +50,14 @@ def load_streams():
     return out
 
 SOURCES = load_streams()
-# 3 个源展开成 6 路输出：ch76 -> 720p，ch76-fhd -> 1080p。
+# 每个源展开成输出路：一般是两路（<id> 720p + <id>-fhd 1080p）；
+# ViuTV 的主列表地址含 jdshipin，源站只有 1080p，只出 <id>-fhd 这一路。
 STREAMS = []
 NAMES = {}
 for _cid, _name, _master in SOURCES:
-    STREAMS.append(_cid)
-    NAMES[_cid] = f"{_name} (720p)"
+    if "jdshipin" not in _master:
+        STREAMS.append(_cid)
+        NAMES[_cid] = f"{_name} (720p)"
     STREAMS.append(f"{_cid}-fhd")
     NAMES[f"{_cid}-fhd"] = f"{_name} (1080p)"
 last_seen = {c: 0 for c in STREAMS}
