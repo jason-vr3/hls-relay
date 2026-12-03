@@ -4,9 +4,10 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 CONF="$DIR/streams.conf"
 print_links() {
   local T="$1" HOST="${RELAY_HOST:-127.0.0.1}" PORT="${RELAY_PORT:-8080}"
-  while IFS='|' read -r id name quality _video _audio; do
+  while IFS='|' read -r id name _url; do
     case "$id" in ''|'#'*) continue;; esac
-    echo "$name ($quality): http://$HOST:$PORT/$T/$id/index.m3u8"
+    echo "$name (720p): http://$HOST:$PORT/$T/$id/index.m3u8"
+    echo "$name (1080p): http://$HOST:$PORT/$T/$id-fhd/index.m3u8"
   done < "$CONF"
 }
 for f in "$DIR"/tokens/*.txt; do
