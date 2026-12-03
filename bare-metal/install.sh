@@ -14,7 +14,7 @@ esac
 echo "== 1/5 装软件：nginx、ffmpeg、python3、openssl =="
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq nginx ffmpeg python3 openssl curl procps iproute2
+apt-get install -y -qq nginx ffmpeg python3 openssl curl procps iproute2 fonts-dejavu-core
 echo "== 2/5 拷脚本到 /root/hls-relay =="
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p /root/hls-relay/tokens /var/www/html/loading
