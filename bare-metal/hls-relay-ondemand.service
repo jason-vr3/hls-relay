@@ -5,6 +5,7 @@ Wants=nginx.service
 
 [Service]
 Type=simple
+EnvironmentFile=/root/hls-relay/relay.env
 ExecStart=/usr/bin/python3 /root/hls-relay/ondemand.py
 Restart=always
 RestartSec=5
